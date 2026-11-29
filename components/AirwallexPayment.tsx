@@ -196,6 +196,10 @@ export default function AirwallexPayment(props: Props) {
         });
         if (!card) throw new Error('Airwallex Card Element is unavailable');
         cardRef.current = card;
+        // This SDK binds DOM event listeners in on() only after mount() has
+        // established domElement. Registering earlier leaves callbacks stored
+        // but disconnected from the real Airwallex ready/change events.
+        card.mount(CARD_CONTAINER_ID);
         card.on('ready', () => {
           if (!cancelled) setCardReady(true);
         });
@@ -204,7 +208,6 @@ export default function AirwallexPayment(props: Props) {
           setCardComplete(event.detail.completed === true);
           if (event.detail.completed) setFormMessage('');
         });
-        card.mount(CARD_CONTAINER_ID);
       } catch {
         if (!cancelled) {
           setCardReady(false);
