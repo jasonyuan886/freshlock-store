@@ -1,3 +1,5 @@
+export const revalidate = 1800;
+
 import { products, SHIPPING_FEE_UNDER, STARTER_KIT_SHIPS_FREE } from '@/lib/data';
 
 // 2026-11-06 EN GMC feed 根治（对齐 JP 站 8947d9b 蓝本）：

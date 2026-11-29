@@ -1,3 +1,5 @@
+export const revalidate = 1800;
+
 import type { Metadata } from 'next';
 import { products } from '@/lib/data';
 import ProductsClient from './ProductsClient';

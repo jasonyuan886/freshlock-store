@@ -1,3 +1,5 @@
+export const revalidate = 3600;
+
 import { getAllPosts } from '@/lib/blog';
 import { products } from '@/lib/data';
 

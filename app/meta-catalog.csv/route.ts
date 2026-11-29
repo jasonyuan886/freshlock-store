@@ -1,3 +1,5 @@
+export const revalidate = 3600;
+
 import { products } from '@/lib/data';
 
 // 2026-11-30 Meta catalog feed（IG Shopping 数据源）：
