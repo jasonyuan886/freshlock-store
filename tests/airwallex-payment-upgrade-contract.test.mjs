@@ -192,7 +192,8 @@ test('Failure recovery has the required copy and PayPal switch; unknown outcomes
   assert.match(sourceText, />\s*Try again\s*</);
   assert.match(sourceText, />\s*Or pay with PayPal\s*</);
   assert.match(sourceText, /'redirecting', 'unverified'.*validateForm/);
-  assert.match(sourceText, /paymentLocked \|\| !cardReady/);
+  assert.match(sourceText, /paymentLocked \|\| !isCardElementInteractive\(cardReady, cardComplete\)/);
+  assert.match(sourceText, /if \(!cardComplete\)/);
   assert.match(sourceText, /Do not submit another payment/);
   assert.match(sourceText, /confirmationStarted/);
 });

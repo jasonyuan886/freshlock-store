@@ -7,6 +7,7 @@ import { getAttribution } from '@/lib/attribution';
 import dynamic from 'next/dynamic';
 import CountrySelect from '@/components/CountrySelect';
 import type { PayPalPaymentPhase } from '@/components/PayPalButtons';
+import type { CheckoutField } from '@/lib/airwallex-checkout';
 const PayPalButtons = dynamic(() => import('@/components/PayPalButtons'), { ssr: false });
 const AirwallexPayment = dynamic(() => import('@/components/AirwallexPayment'), { ssr: false });
 import Image from 'next/image';
@@ -42,6 +43,26 @@ export default function CheckoutPage() {
   const paymentChannelLocked = airwallexLocked || paypalLocked;
   const signatureControlsLocked = paymentChannelLocked;
   const [error, setError] = useState('');
+  const [airwallexFieldError, setAirwallexFieldError] = useState<{ field: CheckoutField; message: string } | null>(null);
+  const [airwallexNotice, setAirwallexNotice] = useState('');
+  const handleAirwallexValidationError = useCallback((validation: { field: CheckoutField; message: string } | null) => {
+    setAirwallexFieldError(validation);
+  }, []);
+  const airwallexErrorProps = (field: CheckoutField) => {
+    const visible = airwallexFieldError?.field === field;
+    return {
+      'aria-invalid': visible,
+      'aria-describedby': visible ? `airwallex-${field}-error` : undefined,
+    };
+  };
+  const renderAirwallexFieldError = (field: CheckoutField) => {
+    if (airwallexFieldError?.field !== field) return null;
+    return (
+      <p id={`airwallex-${field}-error`} className="mt-1 text-sm text-red-600" role="alert">
+        {airwallexFieldError.message}
+      </p>
+    );
+  };
   const handleAirwallexLockChange = useCallback((locked: boolean) => {
     setAirwallexLocked(locked);
   }, []);
@@ -74,7 +95,7 @@ export default function CheckoutPage() {
       setPaymentMethod('airwallex');
       setProcessing(false);
       setAirwallexLocked(false);
-      setError('Airwallex checkout was cancelled before payment confirmation. Your checkout details are saved; you can try again or use PayPal.');
+      setAirwallexNotice('Airwallex checkout was cancelled before payment confirmation. Your checkout details are saved; you can try again or use PayPal.');
     }
   }, []);
   const [couponChecking, setCouponChecking] = useState(false);
@@ -221,8 +242,12 @@ export default function CheckoutPage() {
   };
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     if (paymentChannelLocked) return;
+    const field = e.target.name as CheckoutField;
     const next = { ...form, [e.target.name]: e.target.value };
     setForm(next);
+    setAirwallexFieldError(current => current?.field === field ? null : current);
+    setAirwallexNotice('');
+    setError('');
     try {
       window.localStorage.setItem(CHECKOUT_FORM_KEY, JSON.stringify(next));
     } catch (err) {}
@@ -352,7 +377,9 @@ export default function CheckoutPage() {
                     disabled={signatureControlsLocked}
                     required
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                  {...airwallexErrorProps('firstName')}
                   />
+                  {renderAirwallexFieldError('firstName')}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Last Name</label>
@@ -364,7 +391,9 @@ export default function CheckoutPage() {
                     disabled={signatureControlsLocked}
                     required
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                  {...airwallexErrorProps('lastName')}
                   />
+                  {renderAirwallexFieldError('lastName')}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
@@ -377,7 +406,9 @@ export default function CheckoutPage() {
                     onBlur={handleEmailBlur}
                     required
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                  {...airwallexErrorProps('email')}
                   />
+                  {renderAirwallexFieldError('email')}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm font-medium text-gray-700 mb-1">Phone <span className="text-red-500">*</span></label>
@@ -390,7 +421,9 @@ export default function CheckoutPage() {
                     required
                     placeholder="Required for delivery notifications"
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                  {...airwallexErrorProps('phone')}
                   />
+                  {renderAirwallexFieldError('phone')}
                   <p className="text-xs text-gray-500 mt-1">Required for shipping & delivery notifications</p>
                 </div>
               </div>
@@ -410,7 +443,9 @@ export default function CheckoutPage() {
                     required
                     placeholder="123 Example Street"
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                  {...airwallexErrorProps('address')}
                   />
+                  {renderAirwallexFieldError('address')}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">City / Suburb</label>
@@ -422,7 +457,9 @@ export default function CheckoutPage() {
                     disabled={signatureControlsLocked}
                     required
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                  {...airwallexErrorProps('city')}
                   />
+                  {renderAirwallexFieldError('city')}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">State</label>
@@ -435,7 +472,9 @@ export default function CheckoutPage() {
                     required
                     placeholder="State / Province"
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                  {...airwallexErrorProps('state')}
                   />
+                  {renderAirwallexFieldError('state')}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">ZIP Code</label>
@@ -448,7 +487,9 @@ export default function CheckoutPage() {
                     required
                     placeholder="90210"
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                  {...airwallexErrorProps('postcode')}
                   />
+                  {renderAirwallexFieldError('postcode')}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Country</label>
@@ -458,6 +499,7 @@ export default function CheckoutPage() {
               disabled={signatureControlsLocked}
               onChange={handleChange as any}
             />
+                <div>{renderAirwallexFieldError('country')}</div>
                 </div>
               </div>
             </div>
@@ -656,7 +698,12 @@ export default function CheckoutPage() {
                     name="payment"
                     value="airwallex"
                     checked={paymentMethod === 'airwallex'}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    onChange={() => {
+                      setPaymentMethod('airwallex');
+                      setAirwallexFieldError(null);
+                      setAirwallexNotice('');
+                      setError('');
+                    }}
                     disabled={paymentChannelLocked}
                     className="accent-[#0f4c3a] mt-1"
                   />
@@ -732,6 +779,11 @@ export default function CheckoutPage() {
                   />
                 </div>
               )}
+              {paymentMethod === 'airwallex' && airwallexNotice && (
+                <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-3" role="status">
+                  <p className="text-sm text-amber-800">{airwallexNotice}</p>
+                </div>
+              )}
               {paymentMethod === 'airwallex' && (
                 <div className="mt-6">
                   <AirwallexPayment
@@ -748,6 +800,7 @@ export default function CheckoutPage() {
                     shippingPostalCode={form.postcode}
                     shippingCountry={form.country}
                     onPaymentLockChange={handleAirwallexLockChange}
+                    onValidationError={handleAirwallexValidationError}
                     onUsePayPal={() => {
                       setProcessing(false);
                       setAirwallexLocked(false);
