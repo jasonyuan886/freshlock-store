@@ -7,8 +7,11 @@ import {
   buildAirwallexSuccessUrl,
   buildCardPaymentMethod,
   buildHostedCheckoutOptions,
+  fetchAirwallexJsonWithTimeout,
   isExplicitPaymentFailure,
+  isPaymentCancellation,
   validateAirwallexCustomer,
+  withPaymentDeadline,
   type AirwallexCustomer,
   type CheckoutField,
 } from '@/lib/airwallex-checkout';
@@ -41,6 +44,21 @@ type CreatedIntent = {
 
 const CARD_CONTAINER_ID = 'freshlock-airwallex-card';
 const AUTH_FORM_CONTAINER_ID = 'freshlock-airwallex-3ds';
+const SDK_INIT_TIMEOUT_MS = 20_000;
+const CREATE_INTENT_TIMEOUT_MS = 30_000;
+// Allow a hosted 3DS challenge, but never leave checkout pending forever.
+const CARD_CONFIRM_TIMEOUT_MS = 300_000;
+const HPP_REDIRECT_RECOVERY_MS = 20_000;
+
+function isTimeoutError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'name' in error && error.name === 'TimeoutError');
+}
+
+function getPaymentErrorMessage(error: unknown, fallback: string): string {
+  return error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+    ? error.message
+    : fallback;
+}
 
 export default function AirwallexPayment(props: Props) {
   const [phase, setPhase] = useState<Phase>('idle');
@@ -55,6 +73,11 @@ export default function AirwallexPayment(props: Props) {
   const cardRef = useRef<Payment.CardElementType | null>(null);
   const intentRef = useRef<CreatedIntent | null>(null);
   const inFlightRef = useRef(false);
+  const mountedRef = useRef(false);
+  const attemptRef = useRef(0);
+  const phaseRef = useRef<Phase>(phase);
+  phaseRef.current = phase;
+  const redirectRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const customer: AirwallexCustomer = useMemo(() => ({
     email: props.customerEmail,
@@ -84,15 +107,75 @@ export default function AirwallexPayment(props: Props) {
     couponCode: props.couponCode || '',
     customer,
   }), [props.items, props.shippingMethod, props.couponCode, customer]);
+  const latestCheckoutSignatureRef = useRef(checkoutSignature);
+  latestCheckoutSignatureRef.current = checkoutSignature;
+
+  function isAttemptActive(attempt: number): boolean {
+    return mountedRef.current && attemptRef.current === attempt;
+  }
+
+  function assertAttemptActive(attempt: number): void {
+    if (!isAttemptActive(attempt)) {
+      const error = new Error('Payment attempt is no longer active');
+      error.name = 'StalePaymentAttemptError';
+      throw error;
+    }
+  }
+
+  function assertCheckoutUnchanged(signature: string): void {
+    if (latestCheckoutSignatureRef.current !== signature) {
+      const error = new Error('Checkout details changed while payment was being prepared. Review the updated total and try again.');
+      error.name = 'CheckoutChangedError';
+      throw error;
+    }
+  }
+
+  function clearRedirectRecovery(): void {
+    if (redirectRecoveryTimerRef.current) {
+      clearTimeout(redirectRecoveryTimerRef.current);
+      redirectRecoveryTimerRef.current = null;
+    }
+  }
+
+  function beginAttempt(): number {
+    clearRedirectRecovery();
+    const attempt = ++attemptRef.current;
+    inFlightRef.current = true;
+    phaseRef.current = 'preparing';
+    return attempt;
+  }
+
+  function finishAttempt(attempt: number): void {
+    if (attemptRef.current === attempt) inFlightRef.current = false;
+  }
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      attemptRef.current += 1;
+      inFlightRef.current = false;
+      clearRedirectRecovery();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
 
     async function setupCardElement() {
       try {
-        const sdk = await import('@airwallex/components-sdk');
-        const { payments } = await sdk.init({ env: 'prod', enabledElements: ['payments'] });
-        if (cancelled) return;
+        const sdk = await withPaymentDeadline(
+          import('@airwallex/components-sdk'),
+          SDK_INIT_TIMEOUT_MS,
+          'Airwallex SDK import',
+        );
+        if (cancelled || !mountedRef.current) return;
+        const { payments } = await withPaymentDeadline(
+          sdk.init({ env: 'prod', enabledElements: ['payments'] }),
+          SDK_INIT_TIMEOUT_MS,
+          'Airwallex SDK initialization',
+        );
+        if (cancelled || !mountedRef.current) return;
         if (!payments) throw new Error('Airwallex Payments is unavailable');
         paymentsRef.current = payments;
 
@@ -132,6 +215,18 @@ export default function AirwallexPayment(props: Props) {
     };
   }, [setupAttempt]);
 
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted || !mountedRef.current || phaseRef.current !== 'redirecting') return;
+      clearRedirectRecovery();
+      inFlightRef.current = false;
+      setPhase('unverified');
+      setErrorMessage('We could not confirm the payment after returning to checkout. Do not start another payment; use Check payment status or contact support.');
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
   function focusCheckoutField(field: CheckoutField) {
     const input = document.querySelector(`[name="${field}"]`) as HTMLElement | null;
     input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -149,11 +244,14 @@ export default function AirwallexPayment(props: Props) {
     return true;
   }
 
-  async function ensureIntent(): Promise<CreatedIntent> {
+  async function ensureIntent(attempt: number): Promise<CreatedIntent> {
+    const requestSignature = checkoutSignature;
+    assertAttemptActive(attempt);
+    assertCheckoutUnchanged(requestSignature);
     const existing = intentRef.current;
-    if (existing?.checkoutSignature === checkoutSignature) return existing;
+    if (existing?.checkoutSignature === requestSignature) return existing;
 
-    const res = await fetch('/api/airwallex/create-intent', {
+    const { response: res, data } = await fetchAirwallexJsonWithTimeout('/api/airwallex/create-intent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -174,8 +272,9 @@ export default function AirwallexPayment(props: Props) {
           country: customer.country,
         },
       }),
-    });
-    const data = await res.json().catch(() => ({}));
+    }, CREATE_INTENT_TIMEOUT_MS);
+    assertAttemptActive(attempt);
+    assertCheckoutUnchanged(requestSignature);
     if (!res.ok) throw new Error(data?.error || 'Could not initialize card payment.');
     if (!data?.intent_id || !data?.client_secret || !data?.order_number) {
       throw new Error('Payment initialization incomplete.');
@@ -185,24 +284,36 @@ export default function AirwallexPayment(props: Props) {
       intent_id: data.intent_id,
       client_secret: data.client_secret,
       order_number: data.order_number,
-      checkoutSignature,
+      checkoutSignature: requestSignature,
     };
     intentRef.current = created;
     setPendingOrderNumber(created.order_number);
     return created;
   }
 
-  async function getPayments(): Promise<Payment.Airwallex> {
+  async function getPayments(attempt: number, requestSignature: string): Promise<Payment.Airwallex> {
     if (paymentsRef.current) return paymentsRef.current;
-    const sdk = await import('@airwallex/components-sdk');
-    const { payments } = await sdk.init({ env: 'prod', enabledElements: ['payments'] });
+    const sdk = await withPaymentDeadline(
+      import('@airwallex/components-sdk'),
+      SDK_INIT_TIMEOUT_MS,
+      'Airwallex SDK import',
+    );
+    assertAttemptActive(attempt);
+    assertCheckoutUnchanged(requestSignature);
+    const { payments } = await withPaymentDeadline(
+      sdk.init({ env: 'prod', enabledElements: ['payments'] }),
+      SDK_INIT_TIMEOUT_MS,
+      'Airwallex SDK initialization',
+    );
+    assertAttemptActive(attempt);
+    assertCheckoutUnchanged(requestSignature);
     if (!payments) throw new Error('Airwallex Payments is unavailable');
     paymentsRef.current = payments;
     return payments;
   }
 
   async function startCardPayment() {
-    if (inFlightRef.current || phase === 'unverified' || !validateForm()) return;
+    if (inFlightRef.current || ['preparing', 'confirming', 'redirecting', 'unverified'].includes(phase) || !validateForm()) return;
     const card = cardRef.current;
     if (!card || !cardReady) {
       setSetupError('The secure card form is not ready yet. Please try again in a moment.');
@@ -213,26 +324,36 @@ export default function AirwallexPayment(props: Props) {
       return;
     }
 
-    inFlightRef.current = true;
+    const attempt = beginAttempt();
     let confirmationStarted = false;
     setErrorMessage('');
     setSetupError('');
     setPhase('preparing');
     try {
-      const intent = await ensureIntent();
+      const intent = await ensureIntent(attempt);
+      assertAttemptActive(attempt);
+      assertCheckoutUnchanged(intent.checkoutSignature);
       confirmationStarted = true;
+      phaseRef.current = 'confirming';
       setPhase('confirming');
       // One browser-side confirmation only. Do not add a server-side Native API
       // confirm after this call; Card Element already handles 3DS and fingerprinting.
-      const result = await card.confirm({
-        intent_id: intent.intent_id,
-        client_secret: intent.client_secret,
-        payment_method: buildCardPaymentMethod(customer),
-      });
+      const result = await withPaymentDeadline(
+        card.confirm({
+          intent_id: intent.intent_id,
+          client_secret: intent.client_secret,
+          payment_method: buildCardPaymentMethod(customer),
+        }),
+        CARD_CONFIRM_TIMEOUT_MS,
+        'Airwallex card confirmation',
+      );
+      if (!isAttemptActive(attempt)) return;
+      assertCheckoutUnchanged(intent.checkoutSignature);
 
       if (result.status === 'SUCCEEDED') {
+        phaseRef.current = 'redirecting';
         setPhase('redirecting');
-        window.location.assign(buildAirwallexSuccessUrl(intent.order_number));
+        window.location.assign(buildAirwallexSuccessUrl(intent.order_number, window.location.origin));
         return;
       }
       if (result.status === 'REQUIRES_PAYMENT_METHOD' || result.status === 'CANCELLED') {
@@ -244,6 +365,8 @@ export default function AirwallexPayment(props: Props) {
 
       setPhase('unverified');
     } catch (error) {
+      if (!isAttemptActive(attempt)) return;
+      if (isPaymentCancellation(error)) intentRef.current = null;
       if (isExplicitPaymentFailure(error)) {
         setPhase('failed');
         setErrorMessage('Your bank declined the payment or could not verify it. Check the details, try another card, or use PayPal.');
@@ -251,40 +374,63 @@ export default function AirwallexPayment(props: Props) {
         // Creating an intent does not charge the buyer, so an initialization
         // failure is safe to retry with the same cart and coupon.
         setPhase('failed');
-        setErrorMessage(error instanceof Error ? error.message : 'Card payment could not be started.');
+        setErrorMessage(isTimeoutError(error)
+          ? 'Secure payment setup timed out before card confirmation was sent. No payment has been confirmed; please try again.'
+          : getPaymentErrorMessage(error, 'Card payment could not be started.'));
       } else {
-        // A confirm network/timeout error has an unknown outcome. Send the buyer
-        // to server-side status verification instead of offering another charge.
+        // Once confirm was called, a network/timeout error has an unknown
+        // outcome. Status verification is safe; another charge is not.
         setPhase('unverified');
       }
     } finally {
-      inFlightRef.current = false;
+      finishAttempt(attempt);
     }
   }
 
   async function startHostedPayment(googlePayOnly = false) {
-    if (inFlightRef.current || phase === 'unverified' || !validateForm()) return;
-    inFlightRef.current = true;
+    if (inFlightRef.current || ['preparing', 'confirming', 'redirecting', 'unverified'].includes(phase) || !validateForm()) return;
+    const attempt = beginAttempt();
+    let redirectStarted = false;
     setErrorMessage('');
     setSetupError('');
     setPhase('preparing');
     try {
-      const [intent, payments] = await Promise.all([ensureIntent(), getPayments()]);
+      const [intent, payments] = await Promise.all([ensureIntent(attempt), getPayments(attempt, checkoutSignature)]);
+      assertAttemptActive(attempt);
+      assertCheckoutUnchanged(intent.checkoutSignature);
+      phaseRef.current = 'redirecting';
       setPhase('redirecting');
+      redirectStarted = true;
+      // Local 1.37.1 types redirectToCheckout as void | string. That return
+      // value does not establish payment/navigation status, so do not await or
+      // interpret it as a success/failure signal.
       payments.redirectToCheckout(buildHostedCheckoutOptions({
         intentId: intent.intent_id,
         clientSecret: intent.client_secret,
         orderNumber: intent.order_number,
         country: customer.country,
         googlePayOnly,
+        origin: window.location.origin,
       }));
+      redirectRecoveryTimerRef.current = setTimeout(() => {
+        if (!isAttemptActive(attempt) || phaseRef.current !== 'redirecting') return;
+        inFlightRef.current = false;
+        setPhase('unverified');
+        setErrorMessage('Hosted checkout did not complete its redirect. The payment result is unknown; use Check payment status instead of starting another payment.');
+      }, HPP_REDIRECT_RECOVERY_MS);
     } catch (error) {
-      // redirectToCheckout has not produced a confirmed payment when it throws;
-      // retain cart/form/coupon state and let the buyer choose another route.
-      setPhase('failed');
-      setErrorMessage(error instanceof Error ? error.message : 'Secure checkout could not be started.');
+      if (!isAttemptActive(attempt)) return;
+      if (redirectStarted) {
+        setPhase('unverified');
+        setErrorMessage('The hosted checkout result is unknown. Use Check payment status before considering another payment.');
+      } else {
+        setPhase('failed');
+        setErrorMessage(isTimeoutError(error)
+          ? 'Secure payment setup timed out before hosted checkout opened. No payment has been confirmed; please try again.'
+          : getPaymentErrorMessage(error, 'Secure checkout could not be started.'));
+      }
     } finally {
-      inFlightRef.current = false;
+      finishAttempt(attempt);
     }
   }
 
@@ -370,7 +516,7 @@ export default function AirwallexPayment(props: Props) {
             We could not confirm the bank result. Do not submit another payment while we check this attempt.
           </p>
           <Link
-            href={buildAirwallexSuccessUrl(pendingOrderNumber)}
+            href={buildAirwallexSuccessUrl(pendingOrderNumber, window.location.origin)}
             className="mt-3 inline-block rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white"
           >
             Check payment status

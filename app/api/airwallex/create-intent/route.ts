@@ -49,8 +49,8 @@ export async function POST(request: Request) {
     }
     subtotal = +subtotal.toFixed(2);
 
-    const shippingMethod = body?.shippingMethod === 'express' ? 'express' : 'standard';
-    const shipping = shippingMethod === 'express'
+    const shippingMethod = body?.shippingMethod === 'faster' || body?.shippingMethod === 'express' ? 'faster' : 'standard';
+    const shipping = shippingMethod === 'faster'
       ? AIR_SHIPPING_US
       : subtotal >= FREE_SHIPPING_THRESHOLD
         ? 0

@@ -88,16 +88,28 @@ test('Card confirm receives the complete real billing object at payment_method.b
   });
 });
 
-test('HPP fallback collects billing data and offers card plus Google Pay, never Apple Pay', () => {
+test('HPP keeps top-level country mutually exclusive with address fields and uses current-origin success/cancel URLs', () => {
   const options = checkout.buildHostedCheckoutOptions({
     intentId: 'int_123', clientSecret: 'secret_123', orderNumber: 'A/B 1', country: 'ca',
+    origin: 'https://preview.example/',
   });
   assert.equal(options.country_code, 'CA');
   assert.deepEqual(options.methods, ['card', 'googlepay']);
-  assert.deepEqual(options.requiredBillingContactFields, ['name', 'email', 'country_code', 'address', 'phone']);
+  assert.deepEqual(options.requiredBillingContactFields, ['name', 'email', 'address', 'phone']);
+  assert.equal(options.requiredBillingContactFields.includes('country_code'), false, 'address already carries country_code');
   assert.equal(options.applePayRequestOptions, undefined);
   assert.equal(options.failUrl, undefined);
-  assert.match(options.successUrl, /order_number=A%2FB%201$/);
+  assert.equal(options.successUrl, 'https://preview.example/checkout/success?payment_method=airwallex&order_number=A%2FB%201');
+  assert.equal(options.cancelUrl, 'https://preview.example/checkout?payment_method=airwallex&payment_status=cancelled&order_number=A%2FB%201');
+});
+
+test('HPP helper defaults to production only when no current origin is supplied', () => {
+  const options = checkout.buildHostedCheckoutOptions({
+    intentId: 'int_123', clientSecret: 'secret_123', orderNumber: 'ORDER 1', country: 'US',
+  });
+  assert.match(options.successUrl, /^https:\/\/www\.freshlocksealer\.com\//);
+  assert.match(options.cancelUrl, /^https:\/\/www\.freshlocksealer\.com\/checkout\?/);
+  assert.equal(options.failUrl, undefined);
 });
 
 test('Dedicated Google Pay route excludes card and Apple Pay without handling a Google token', () => {
@@ -113,6 +125,15 @@ test('Form validation blocks missing billing fields before creating an intent', 
   assert.equal(checkout.validateAirwallexCustomer(customer), null);
   assert.equal(checkout.validateAirwallexCustomer({ ...customer, phone: '' }).field, 'phone');
   assert.equal(checkout.validateAirwallexCustomer({ ...customer, email: 'bad' }).field, 'email');
+});
+
+test('Both cancelled spellings are explicit pre-charge cancellations and require a fresh Intent', () => {
+  for (const code of ['cancelled', 'canceled', 'CANCELLED']) {
+    assert.equal(checkout.isPaymentCancellation({ code }), true);
+    assert.equal(checkout.isExplicitPaymentFailure({ code }), true);
+  }
+  assert.equal(checkout.isPaymentCancellation({ status: 'CANCELLED' }), true);
+  assert.equal(checkout.isPaymentCancellation({ code: 'network_error' }), false);
 });
 
 test('Only explicit declines enter retry UI; network and unknown errors remain unverified', () => {
@@ -170,7 +191,7 @@ test('Failure recovery has the required copy and PayPal switch; unknown outcomes
   assert.match(sourceText, /Payment didn&apos;t go through/);
   assert.match(sourceText, />\s*Try again\s*</);
   assert.match(sourceText, />\s*Or pay with PayPal\s*</);
-  assert.match(sourceText, /phase === 'unverified' \|\| !validateForm/);
+  assert.match(sourceText, /'redirecting', 'unverified'.*validateForm/);
   assert.match(sourceText, /paymentLocked \|\| !cardReady/);
   assert.match(sourceText, /Do not submit another payment/);
   assert.match(sourceText, /confirmationStarted/);
@@ -178,7 +199,9 @@ test('Failure recovery has the required copy and PayPal switch; unknown outcomes
 
 test('Checkout parent locks both channels while Airwallex is confirming or unverified', () => {
   const { sourceText, sourceFile, collect } = parse('../app/checkout/page.tsx');
-  assert.equal((sourceText.match(/disabled=\{airwallexLocked\}/g) || []).length, 2);
+  assert.equal((sourceText.match(/disabled=\{paymentChannelLocked\}/g) || []).length, 2);
+  assert.match(sourceText, /onPaymentPhaseChange=\{handlePayPalPhaseChange\}/);
+  assert.match(sourceText, /paypalPhase === 'unverified'/);
   assert.match(sourceText, /onPaymentLockChange=\{handleAirwallexLockChange\}/);
   assert.match(sourceText, /Please do not start another payment/);
 
@@ -203,7 +226,9 @@ test('Checkout removes the duplicate Airwallex submit button and keeps PayPal pr
 test('Airwallex polling timeout is unverified, not a decline or a retry invitation', () => {
   const { sourceText } = parse('../app/checkout/success/page.tsx');
   assert.match(sourceText, /'unverified' \| 'success'/);
-  assert.match(sourceText, /Polling exhaustion only means the server could not confirm payment/);
+  assert.match(sourceText, /Polling\/deadline exhaustion only means the server could not confirm/);
+  assert.match(sourceText, /AIRWALLEX_STATUS_REQUEST_TIMEOUT_MS/);
+  assert.match(sourceText, /AIRWALLEX_VERIFY_TOTAL_TIMEOUT_MS/);
   assert.match(sourceText, /Payment status needs checking/);
   assert.match(sourceText, /Please do not submit another payment/);
 });
@@ -216,4 +241,35 @@ test('NEW ORDER uses SKU weights and replaces the obsolete extra-bags reminder',
   assert.match(sourceText, /阀门白海绵垫勿丢/);
   assert.equal(sourceText.includes('add 5 extra medium + 5 extra large bags'), false);
   assert.equal(sourceText.includes('Packing reminder: 1.5kg parcel'), false);
+});
+
+
+test('SDK deadline rejects a never-settling operation and clears its timer', async () => {
+  const startedAt = Date.now();
+  await assert.rejects(
+    checkout.withPaymentDeadline(new Promise(() => {}), 10, 'mock SDK init'),
+    (error) => error?.name === 'TimeoutError' && /mock SDK init/.test(error.message),
+  );
+  assert.ok(Date.now() - startedAt < 1000, 'finite test deadline must actually fire');
+});
+
+test('create-intent fetch deadline aborts stalled headers and stalled JSON without network access', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const mode of ['headers', 'json']) {
+      let signal;
+      globalThis.fetch = async (_input, init) => {
+        signal = init.signal;
+        if (mode === 'headers') return new Promise(() => {});
+        return { json: () => new Promise(() => {}) };
+      };
+      await assert.rejects(
+        checkout.fetchAirwallexJsonWithTimeout('/mock-only', { method: 'POST' }, 10),
+        (error) => error?.name === 'TimeoutError',
+      );
+      assert.equal(signal.aborted, true, `${mode} stall must abort its request`);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

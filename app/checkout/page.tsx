@@ -6,6 +6,7 @@ import { trackBeginCheckout } from '@/lib/ga4';
 import { getAttribution } from '@/lib/attribution';
 import dynamic from 'next/dynamic';
 import CountrySelect from '@/components/CountrySelect';
+import type { PayPalPaymentPhase } from '@/components/PayPalButtons';
 const PayPalButtons = dynamic(() => import('@/components/PayPalButtons'), { ssr: false });
 const AirwallexPayment = dynamic(() => import('@/components/AirwallexPayment'), { ssr: false });
 import Image from 'next/image';
@@ -35,9 +36,20 @@ export default function CheckoutPage() {
   const [shippingMethod, setShippingMethod] = useState<'standard' | 'faster'>('standard');
   const [processing, setProcessing] = useState(false);
   const [airwallexLocked, setAirwallexLocked] = useState(false);
+  const [paypalPhase, setPaypalPhase] = useState<PayPalPaymentPhase>('idle');
+  const [paypalOrderId, setPaypalOrderId] = useState('');
+  const paypalLocked = paypalPhase !== 'idle';
+  const paymentChannelLocked = airwallexLocked || paypalLocked;
+  const signatureControlsLocked = paymentChannelLocked;
   const [error, setError] = useState('');
   const handleAirwallexLockChange = useCallback((locked: boolean) => {
     setAirwallexLocked(locked);
+  }, []);
+
+  const handlePayPalPhaseChange = useCallback((phase: PayPalPaymentPhase, orderId?: string) => {
+    setPaypalPhase(phase);
+    if (orderId) setPaypalOrderId(orderId);
+    if (phase === 'idle') setPaypalOrderId('');
   }, []);
   // Promo code: display-only client state. The server re-validates the code
   // and computes the real charge independently in /api/paypal.
@@ -56,6 +68,15 @@ export default function CheckoutPage() {
       else localStorage.removeItem('fl_coupon');
     } catch {}
   }, [appliedCoupon]);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('payment_method') === 'airwallex' && params.get('payment_status') === 'cancelled') {
+      setPaymentMethod('airwallex');
+      setProcessing(false);
+      setAirwallexLocked(false);
+      setError('Airwallex checkout was cancelled before payment confirmation. Your checkout details are saved; you can try again or use PayPal.');
+    }
+  }, []);
   const [couponChecking, setCouponChecking] = useState(false);
   const [couponError, setCouponError] = useState('');
   // 表单状态
@@ -169,6 +190,7 @@ export default function CheckoutPage() {
   const discount = appliedCoupon ? couponDiscount(appliedCoupon, totalPrice) : 0;
   const total = +(totalPrice - discount + shipping).toFixed(2);
   const handleApplyCoupon = async () => {
+    if (paymentChannelLocked) return;
     const code = couponInput.trim();
     if (!code) return;
     setCouponChecking(true);
@@ -198,6 +220,7 @@ export default function CheckoutPage() {
     }
   };
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    if (paymentChannelLocked) return;
     const next = { ...form, [e.target.name]: e.target.value };
     setForm(next);
     try {
@@ -326,6 +349,7 @@ export default function CheckoutPage() {
                     name="firstName" autoComplete="given-name"
                     value={form.firstName}
                     onChange={handleChange}
+                    disabled={signatureControlsLocked}
                     required
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
                   />
@@ -337,6 +361,7 @@ export default function CheckoutPage() {
                     name="lastName" autoComplete="family-name"
                     value={form.lastName}
                     onChange={handleChange}
+                    disabled={signatureControlsLocked}
                     required
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
                   />
@@ -348,6 +373,7 @@ export default function CheckoutPage() {
                     name="email" autoComplete="email"
                     value={form.email}
                     onChange={handleChange}
+                    disabled={signatureControlsLocked}
                     onBlur={handleEmailBlur}
                     required
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
@@ -360,6 +386,7 @@ export default function CheckoutPage() {
                     name="phone" autoComplete="tel"
                     value={form.phone}
                     onChange={handleChange}
+                    disabled={signatureControlsLocked}
                     required
                     placeholder="Required for delivery notifications"
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
@@ -379,6 +406,7 @@ export default function CheckoutPage() {
                     name="address" autoComplete="street-address"
                     value={form.address}
                     onChange={handleChange}
+                    disabled={signatureControlsLocked}
                     required
                     placeholder="123 Example Street"
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
@@ -391,6 +419,7 @@ export default function CheckoutPage() {
                     name="city" autoComplete="address-level2"
                     value={form.city}
                     onChange={handleChange}
+                    disabled={signatureControlsLocked}
                     required
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
                   />
@@ -402,6 +431,7 @@ export default function CheckoutPage() {
                     name="state" autoComplete="address-level1"
                     value={form.state}
                     onChange={handleChange}
+                    disabled={signatureControlsLocked}
                     required
                     placeholder="State / Province"
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
@@ -414,6 +444,7 @@ export default function CheckoutPage() {
                     name="postcode" autoComplete="postal-code"
                     value={form.postcode}
                     onChange={handleChange}
+                    disabled={signatureControlsLocked}
                     required
                     placeholder="90210"
                     className="w-full border rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
@@ -424,6 +455,7 @@ export default function CheckoutPage() {
                   <CountrySelect
               countries={COUNTRIES}
               value={form.country}
+              disabled={signatureControlsLocked}
               onChange={handleChange as any}
             />
                 </div>
@@ -465,8 +497,13 @@ export default function CheckoutPage() {
                     <span className="text-xs text-green-700 font-medium">✅ {appliedCoupon.description}</span>
                     <button
                       type="button"
-                      onClick={() => { setAppliedCoupon(null); setCouponInput(''); }}
-                      className="text-xs text-gray-500 hover:text-gray-700 underline"
+                      onClick={() => {
+                        if (paymentChannelLocked) return;
+                        setAppliedCoupon(null);
+                        setCouponInput('');
+                      }}
+                      disabled={signatureControlsLocked}
+                      className="text-xs text-gray-500 hover:text-gray-700 underline disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       Remove
                     </button>
@@ -477,14 +514,17 @@ export default function CheckoutPage() {
                       <input
                         type="text"
                         value={couponInput}
-                        onChange={(e) => setCouponInput(e.target.value)}
+                        onChange={(e) => {
+                          if (!paymentChannelLocked) setCouponInput(e.target.value);
+                        }}
                         placeholder="Promo code"
-                        className="flex-1 min-w-0 border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
+                        disabled={signatureControlsLocked}
+                        className="flex-1 min-w-0 border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:border-transparent outline-none disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
                       />
                       <button
                         type="button"
                         onClick={handleApplyCoupon}
-                        disabled={couponChecking || !couponInput.trim()}
+                        disabled={signatureControlsLocked || couponChecking || !couponInput.trim()}
                         className="px-4 py-2 text-sm font-medium border-2 border-primary text-primary rounded-lg hover:bg-primary hover:text-white transition disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {couponChecking ? '...' : 'Apply'}
@@ -526,15 +566,45 @@ export default function CheckoutPage() {
                 </div>
                 {/* Shipping method selector */}
                 <div className="mb-3">
-                  <label className="flex items-start gap-2 mb-2 cursor-pointer" onClick={() => setShippingMethod('standard')}>
-                    <input type="radio" name="shipMethod" checked={shippingMethod === 'standard'} onChange={() => setShippingMethod('standard')} className="mt-1" />
+                  <label
+                    aria-disabled={signatureControlsLocked}
+                    className={`flex items-start gap-2 mb-2 ${paymentChannelLocked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}
+                    onClick={() => {
+                      if (!paymentChannelLocked) setShippingMethod('standard');
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="shipMethod"
+                      checked={shippingMethod === 'standard'}
+                      onChange={() => {
+                        if (!paymentChannelLocked) setShippingMethod('standard');
+                      }}
+                      disabled={signatureControlsLocked}
+                      className="mt-1 disabled:cursor-not-allowed"
+                    />
                     <span className="text-sm">
                       <span className="font-medium">Standard</span> <span className="text-gray-500">(7–15 business days)</span><br />
                       <span className="text-gray-600">{standardShipping === 0 ? 'FREE (orders $89+)' : `$${standardShipping.toFixed(2)}`}</span>
                     </span>
                   </label>
-                  <label className="flex items-start gap-2 cursor-pointer" onClick={() => setShippingMethod('faster')}>
-                    <input type="radio" name="shipMethod" checked={shippingMethod === 'faster'} onChange={() => setShippingMethod('faster')} className="mt-1" />
+                  <label
+                    aria-disabled={signatureControlsLocked}
+                    className={`flex items-start gap-2 ${paymentChannelLocked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}
+                    onClick={() => {
+                      if (!paymentChannelLocked) setShippingMethod('faster');
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="shipMethod"
+                      checked={shippingMethod === 'faster'}
+                      onChange={() => {
+                        if (!paymentChannelLocked) setShippingMethod('faster');
+                      }}
+                      disabled={signatureControlsLocked}
+                      className="mt-1 disabled:cursor-not-allowed"
+                    />
                     <span className="text-sm">
                       <span className="font-medium">Faster Air</span> <span className="text-gray-500">(3–7 business days)</span><br />
                       <span className="text-gray-600">$10.00 flat worldwide</span>
@@ -568,7 +638,7 @@ export default function CheckoutPage() {
                     value="paypal"
                     checked={paymentMethod === 'paypal'}
                     onChange={(e) => setPaymentMethod(e.target.value)}
-                    disabled={airwallexLocked}
+                    disabled={paymentChannelLocked}
                     className="accent-[#003087] mt-1"
                   />
                   <div className="flex-1">
@@ -587,7 +657,7 @@ export default function CheckoutPage() {
                     value="airwallex"
                     checked={paymentMethod === 'airwallex'}
                     onChange={(e) => setPaymentMethod(e.target.value)}
-                    disabled={airwallexLocked}
+                    disabled={paymentChannelLocked}
                     className="accent-[#0f4c3a] mt-1"
                   />
                   <div className="flex-1">
@@ -620,6 +690,23 @@ export default function CheckoutPage() {
                   Keep this payment selected while we confirm the result. Please do not start another payment.
                 </p>
               )}
+              {paymentMethod === 'paypal' && paypalLocked && paypalPhase !== 'unverified' && (
+                <p className="mt-3 text-sm text-blue-700" role="status">Keep PayPal selected while payment is being created, approved, or captured.</p>
+              )}
+              {paymentMethod === 'paypal' && paypalPhase === 'unverified' && (
+                <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="alert">
+                  {paypalOrderId ? (
+                    <>
+                      <p>Your PayPal submission or capture result is unknown. Do not pay again or use another payment method while we prevent a duplicate charge.</p>
+                      <a className="mt-2 inline-flex min-h-11 items-center rounded font-semibold underline underline-offset-2" href={`/checkout/success?payment_method=paypal&token=${encodeURIComponent(paypalOrderId)}`}>
+                        Check payment status
+                      </a>
+                    </>
+                  ) : (
+                    <p>Your card submission result is unknown, and no PayPal order ID is available. Do not pay again or use another payment method. Contact support or check your payment status later.</p>
+                  )}
+                </div>
+              )}
 
               {paymentMethod === 'paypal' && (
                 <div className="mt-6">
@@ -641,6 +728,7 @@ export default function CheckoutPage() {
                     contactEmail={form.email}
                     onSuccess={handlePaymentSuccess}
                     onError={handlePaymentError}
+                    onPaymentPhaseChange={handlePayPalPhaseChange}
                   />
                 </div>
               )}
