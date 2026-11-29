@@ -17,6 +17,28 @@ const PAYPAL_BASE_URL = process.env.PAYPAL_MODE === 'live'
 const FREE_SHIPPING_THRESHOLD = 89;
 const SHIPPING_FEE_UNDER = 5.99;
 
+// Merchant notification weights are keyed by exact product SKU. In particular,
+// the standalone 30-pack refill is not the 30-bag Starter Kit.
+const ORDER_ITEM_PACKING_WEIGHT_KG: Readonly<Record<string, number>> = {
+  'freshlock-starter-kit': 1.25,
+  'freshlock-pro': 0.75,
+};
+
+function getPackingWeightKg(sku: unknown): number | null {
+  if (typeof sku !== 'string') return null;
+  return ORDER_ITEM_PACKING_WEIGHT_KG[sku.trim()] ?? null;
+}
+
+function formatPackingWeight(sku: unknown, quantity: unknown): string {
+  const unitWeight = getPackingWeightKg(sku);
+  if (unitWeight === null) return 'Packing weight: not specified';
+  const parsedQuantity = typeof quantity === 'number' ? quantity : Number.parseInt(String(quantity || '1'), 10);
+  const safeQuantity = Number.isFinite(parsedQuantity) && parsedQuantity > 0
+    ? Math.trunc(parsedQuantity)
+    : 1;
+  return `Packing weight: ${(unitWeight * safeQuantity).toFixed(2)}kg total (${unitWeight.toFixed(2)}kg each)`;
+}
+
 // Coalesce duplicate callbacks within this server instance. PayPal-Request-Id
 // below provides the cross-request/cross-instance capture idempotency key.
 const captureInFlight = new Map<string, Promise<any>>();
@@ -591,7 +613,7 @@ async function capturePayPalOrder(request: NextRequest, reqBody: any) {
             }
           } catch {}
           const mItemsHtml = (captureData.purchase_units?.[0]?.items || []).map((item: any) =>
-            `<tr><td style="padding:4px 0;">${item.name} &times;${item.quantity}</td><td style="padding:4px 0;text-align:right;">$${(parseFloat(item.unit_amount?.value||'0')*parseInt(item.quantity||'1')).toFixed(2)}</td></tr>`
+            `<tr><td style="padding:4px 0;">${item.name} &times;${item.quantity}<br><span style="font-size:12px;color:#666;">${formatPackingWeight(item.sku, item.quantity)}</span></td><td style="padding:4px 0;text-align:right;">$${(parseFloat(item.unit_amount?.value||'0')*parseInt(item.quantity||'1')).toFixed(2)}</td></tr>`
           ).join('');
           const merchantHtml = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#222;">
             <div style="background:#b45309;padding:20px;text-align:center;"><h1 style="color:#fff;margin:0;font-size:22px;">&#128717; NEW ORDER — FreshLock</h1></div>
@@ -610,7 +632,7 @@ async function capturePayPalOrder(request: NextRequest, reqBody: any) {
                   <tr style="border-top:2px solid #b45309;"><td style="padding:6px 0;font-weight:bold;">Total</td><td style="padding:6px 0;text-align:right;font-weight:bold;">$${mAmount.toFixed(2)}</td></tr>
                 </table>
               </div>
-              <p style="font-size:13px;color:#666;">Packing reminder: 1.5kg parcel, add 5 extra medium + 5 extra large bags. Tell the customer the white round foam in the valve must stay in place.</p>
+              <p style="font-size:13px;color:#666;">Packing reminder: Tell the customer the white round foam in the valve must stay in place.<br><span lang="zh-CN">阀门白海绵垫勿丢</span></p>
             </div></div>`;
           // Store archive + owner Gmail (phone push). A timeout bounds the
           // response wait; an SMTP rejection/timeout never changes success.

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart-context';
 import { getAttribution } from '@/lib/attribution';
 
-type CheckoutStatus = 'verifying' | 'invalid' | 'failed' | 'success';
+type CheckoutStatus = 'verifying' | 'invalid' | 'failed' | 'unverified' | 'success';
 
 const CAPTURE_RETURN_TIMEOUT_MS = 90_000;
 
@@ -92,7 +92,9 @@ function CheckoutSuccessContent() {
           } catch {}
           await new Promise((resolve) => setTimeout(resolve, 3000));
         }
-        setStatus('failed');
+        // Polling exhaustion only means the server could not confirm payment.
+        // Do not label it as a bank decline or encourage a second payment.
+        setStatus('unverified');
       })();
       return;
     }
@@ -195,6 +197,28 @@ function CheckoutSuccessContent() {
         </p>
         <div className="flex gap-4 justify-center">
           <Link href="/checkout" className="btn-primary">Return to Checkout</Link>
+          <Link href="/contact" className="px-6 py-3 border-2 border-primary text-primary rounded-lg hover:bg-primary hover:text-white transition">
+            Contact Support
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'unverified') {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-20 text-center">
+        <div className="text-6xl mb-6">⏳</div>
+        <h1 className="text-3xl font-bold text-amber-700 mb-4">Payment status needs checking</h1>
+        <p className="text-gray-600 mb-4">
+          We could not confirm the bank result yet. Please do not submit another payment for this order.
+        </p>
+        <p className="text-gray-500 text-sm mb-8">
+          Order reference: <strong>{orderNumber}</strong>. Refresh to check again, or contact
+          {' '}<strong>support@freshlocksealer.com</strong> if your bank shows a charge.
+        </p>
+        <div className="flex gap-4 justify-center">
+          <button type="button" onClick={() => window.location.reload()} className="btn-primary">Check again</button>
           <Link href="/contact" className="px-6 py-3 border-2 border-primary text-primary rounded-lg hover:bg-primary hover:text-white transition">
             Contact Support
           </Link>

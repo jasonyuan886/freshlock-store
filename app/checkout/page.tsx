@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/lib/cart-context';
 import { trackBeginCheckout } from '@/lib/ga4';
@@ -34,7 +34,11 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState('paypal');
   const [shippingMethod, setShippingMethod] = useState<'standard' | 'faster'>('standard');
   const [processing, setProcessing] = useState(false);
+  const [airwallexLocked, setAirwallexLocked] = useState(false);
   const [error, setError] = useState('');
+  const handleAirwallexLockChange = useCallback((locked: boolean) => {
+    setAirwallexLocked(locked);
+  }, []);
   // Promo code: display-only client state. The server re-validates the code
   // and computes the real charge independently in /api/paypal.
   const [couponInput, setCouponInput] = useState('');
@@ -564,6 +568,7 @@ export default function CheckoutPage() {
                     value="paypal"
                     checked={paymentMethod === 'paypal'}
                     onChange={(e) => setPaymentMethod(e.target.value)}
+                    disabled={airwallexLocked}
                     className="accent-[#003087] mt-1"
                   />
                   <div className="flex-1">
@@ -582,6 +587,7 @@ export default function CheckoutPage() {
                     value="airwallex"
                     checked={paymentMethod === 'airwallex'}
                     onChange={(e) => setPaymentMethod(e.target.value)}
+                    disabled={airwallexLocked}
                     className="accent-[#0f4c3a] mt-1"
                   />
                   <div className="flex-1">
@@ -609,7 +615,13 @@ export default function CheckoutPage() {
               )}
             </div>
 
-              {paymentMethod === 'paypal' ? (
+              {paymentMethod === 'airwallex' && airwallexLocked && (
+                <p className="mt-3 text-sm text-amber-700" role="status">
+                  Keep this payment selected while we confirm the result. Please do not start another payment.
+                </p>
+              )}
+
+              {paymentMethod === 'paypal' && (
                 <div className="mt-6">
                   <PayPalButtons
                     items={items}
@@ -631,24 +643,6 @@ export default function CheckoutPage() {
                     onError={handlePaymentError}
                   />
                 </div>
-              ) : (
-              <button
-                type="submit"
-                disabled={processing}
-                className="btn-primary w-full mt-6 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {processing ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                    </svg>
-                    Processing...
-                  </span>
-                ) : (
-                  `Pay $${total.toFixed(2)} USD`
-                )}
-              </button>
               )}
               {paymentMethod === 'airwallex' && (
                 <div className="mt-6">
@@ -665,6 +659,12 @@ export default function CheckoutPage() {
                     shippingState={form.state}
                     shippingPostalCode={form.postcode}
                     shippingCountry={form.country}
+                    onPaymentLockChange={handleAirwallexLockChange}
+                    onUsePayPal={() => {
+                      setProcessing(false);
+                      setAirwallexLocked(false);
+                      setPaymentMethod('paypal');
+                    }}
                   />
                 </div>
               )}

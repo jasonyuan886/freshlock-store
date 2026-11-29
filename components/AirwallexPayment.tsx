@@ -1,6 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import type { Payment } from '@airwallex/components-sdk';
+import {
+  buildAirwallexSuccessUrl,
+  buildCardPaymentMethod,
+  buildHostedCheckoutOptions,
+  isExplicitPaymentFailure,
+  validateAirwallexCustomer,
+  type AirwallexCustomer,
+  type CheckoutField,
+} from '@/lib/airwallex-checkout';
 
 type Props = {
   items: Array<{ slug: string; quantity: number }>;
@@ -15,119 +26,379 @@ type Props = {
   shippingState: string;
   shippingPostalCode: string;
   shippingCountry: string;
+  onPaymentLockChange: (locked: boolean) => void;
+  onUsePayPal: () => void;
 };
 
-type Phase = 'idle' | 'preparing' | 'redirecting' | 'error';
+type Phase = 'idle' | 'preparing' | 'confirming' | 'redirecting' | 'failed' | 'unverified';
+
+type CreatedIntent = {
+  intent_id: string;
+  client_secret: string;
+  order_number: string;
+  checkoutSignature: string;
+};
+
+const CARD_CONTAINER_ID = 'freshlock-airwallex-card';
+const AUTH_FORM_CONTAINER_ID = 'freshlock-airwallex-3ds';
 
 export default function AirwallexPayment(props: Props) {
   const [phase, setPhase] = useState<Phase>('idle');
-  const [errorMessage, setErrorMessage] = useState<string>('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [formMessage, setFormMessage] = useState('');
+  const [setupError, setSetupError] = useState('');
+  const [setupAttempt, setSetupAttempt] = useState(0);
+  const [cardReady, setCardReady] = useState(false);
+  const [cardComplete, setCardComplete] = useState(false);
+  const [pendingOrderNumber, setPendingOrderNumber] = useState('');
+  const paymentsRef = useRef<Payment.Airwallex | null>(null);
+  const cardRef = useRef<Payment.CardElementType | null>(null);
+  const intentRef = useRef<CreatedIntent | null>(null);
+  const inFlightRef = useRef(false);
 
-  async function startPayment() {
-    if (phase === 'preparing' || phase === 'redirecting') return;
+  const customer: AirwallexCustomer = useMemo(() => ({
+    email: props.customerEmail,
+    firstName: props.customerFirstName,
+    lastName: props.customerLastName,
+    phone: props.customerPhone,
+    address: props.shippingAddress,
+    city: props.shippingCity,
+    state: props.shippingState,
+    postcode: props.shippingPostalCode,
+    country: props.shippingCountry,
+  }), [
+    props.customerEmail,
+    props.customerFirstName,
+    props.customerLastName,
+    props.customerPhone,
+    props.shippingAddress,
+    props.shippingCity,
+    props.shippingState,
+    props.shippingPostalCode,
+    props.shippingCountry,
+  ]);
 
-    setErrorMessage('');
+  const checkoutSignature = useMemo(() => JSON.stringify({
+    items: props.items,
+    shippingMethod: props.shippingMethod,
+    couponCode: props.couponCode || '',
+    customer,
+  }), [props.items, props.shippingMethod, props.couponCode, customer]);
 
-    // Client-side pre-check with a friendly pointer (server validates again)
-    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!props.customerEmail || !EMAIL_RE.test(props.customerEmail.trim())) {
-      setPhase('error');
-      setErrorMessage('Please fill in your email address at the top of the form (Contact information), then try again.');
+  useEffect(() => {
+    let cancelled = false;
+
+    async function setupCardElement() {
       try {
-        const emailInput = document.querySelector('input[name="email"]') as HTMLInputElement | null;
-        emailInput?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        setTimeout(() => emailInput?.focus(), 300);
-      } catch {}
+        const sdk = await import('@airwallex/components-sdk');
+        const { payments } = await sdk.init({ env: 'prod', enabledElements: ['payments'] });
+        if (cancelled) return;
+        if (!payments) throw new Error('Airwallex Payments is unavailable');
+        paymentsRef.current = payments;
+
+        const card = payments.createElement('card', {
+          // The container exists before setup runs. Airwallex renders any bank
+          // 3DS challenge here; the SDK also handles device fingerprinting.
+          authFormContainer: AUTH_FORM_CONTAINER_ID,
+        });
+        if (!card) throw new Error('Airwallex Card Element is unavailable');
+        cardRef.current = card;
+        card.on('ready', () => {
+          if (!cancelled) setCardReady(true);
+        });
+        card.on('change', (event) => {
+          if (cancelled) return;
+          setCardComplete(event.detail.completed === true);
+          if (event.detail.completed) setFormMessage('');
+        });
+        card.mount(CARD_CONTAINER_ID);
+      } catch {
+        if (!cancelled) {
+          setCardReady(false);
+          setSetupError('The secure card form could not be loaded. Try again or use PayPal.');
+        }
+      }
+    }
+
+    void setupCardElement();
+    return () => {
+      cancelled = true;
+      const card = cardRef.current;
+      cardRef.current = null;
+      paymentsRef.current = null;
+      if (card) {
+        try { card.destroy(); } catch {}
+      }
+    };
+  }, [setupAttempt]);
+
+  function focusCheckoutField(field: CheckoutField) {
+    const input = document.querySelector(`[name="${field}"]`) as HTMLElement | null;
+    input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => input?.focus(), 300);
+  }
+
+  function validateForm(): boolean {
+    const validation = validateAirwallexCustomer(customer);
+    if (validation) {
+      setFormMessage(validation.message);
+      focusCheckoutField(validation.field);
+      return false;
+    }
+    setFormMessage('');
+    return true;
+  }
+
+  async function ensureIntent(): Promise<CreatedIntent> {
+    const existing = intentRef.current;
+    if (existing?.checkoutSignature === checkoutSignature) return existing;
+
+    const res = await fetch('/api/airwallex/create-intent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: props.items,
+        shippingMethod: props.shippingMethod,
+        couponCode: props.couponCode || undefined,
+        customer: {
+          email: customer.email,
+          firstName: customer.firstName,
+          lastName: customer.lastName,
+          phone: customer.phone || undefined,
+        },
+        shippingAddress: {
+          address: customer.address,
+          city: customer.city,
+          state: customer.state,
+          postalCode: customer.postcode,
+          country: customer.country,
+        },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || 'Could not initialize card payment.');
+    if (!data?.intent_id || !data?.client_secret || !data?.order_number) {
+      throw new Error('Payment initialization incomplete.');
+    }
+
+    const created: CreatedIntent = {
+      intent_id: data.intent_id,
+      client_secret: data.client_secret,
+      order_number: data.order_number,
+      checkoutSignature,
+    };
+    intentRef.current = created;
+    setPendingOrderNumber(created.order_number);
+    return created;
+  }
+
+  async function getPayments(): Promise<Payment.Airwallex> {
+    if (paymentsRef.current) return paymentsRef.current;
+    const sdk = await import('@airwallex/components-sdk');
+    const { payments } = await sdk.init({ env: 'prod', enabledElements: ['payments'] });
+    if (!payments) throw new Error('Airwallex Payments is unavailable');
+    paymentsRef.current = payments;
+    return payments;
+  }
+
+  async function startCardPayment() {
+    if (inFlightRef.current || phase === 'unverified' || !validateForm()) return;
+    const card = cardRef.current;
+    if (!card || !cardReady) {
+      setSetupError('The secure card form is not ready yet. Please try again in a moment.');
+      return;
+    }
+    if (!cardComplete) {
+      setFormMessage('Please complete your card details before paying.');
       return;
     }
 
+    inFlightRef.current = true;
+    let confirmationStarted = false;
+    setErrorMessage('');
+    setSetupError('');
     setPhase('preparing');
-
     try {
-      const res = await fetch('/api/airwallex/create-intent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items: props.items,
-          shippingMethod: props.shippingMethod,
-          couponCode: props.couponCode || undefined,
-          customer: {
-            email: props.customerEmail,
-            firstName: props.customerFirstName,
-            lastName: props.customerLastName,
-            phone: props.customerPhone || undefined,
-          },
-          shippingAddress: {
-            address: props.shippingAddress,
-            city: props.shippingCity,
-            state: props.shippingState,
-            postalCode: props.shippingPostalCode,
-            country: props.shippingCountry,
-          },
-        }),
+      const intent = await ensureIntent();
+      confirmationStarted = true;
+      setPhase('confirming');
+      // One browser-side confirmation only. Do not add a server-side Native API
+      // confirm after this call; Card Element already handles 3DS and fingerprinting.
+      const result = await card.confirm({
+        intent_id: intent.intent_id,
+        client_secret: intent.client_secret,
+        payment_method: buildCardPaymentMethod(customer),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || 'Could not initialize card payment.');
+
+      if (result.status === 'SUCCEEDED') {
+        setPhase('redirecting');
+        window.location.assign(buildAirwallexSuccessUrl(intent.order_number));
+        return;
       }
-      const { intent_id, client_secret, order_number } = data;
-      if (!intent_id || !client_secret) throw new Error('Payment initialization incomplete.');
+      if (result.status === 'REQUIRES_PAYMENT_METHOD' || result.status === 'CANCELLED') {
+        if (result.status === 'CANCELLED') intentRef.current = null;
+        setPhase('failed');
+        setErrorMessage('Your card or bank verification was not completed. No payment has been confirmed.');
+        return;
+      }
 
-      // Redirect via the official SDK helper — it builds the signed hosted
-      // payment page URL (a raw checkout.airwallex.com URL lands on their
-      // marketing site; redirectToCheckout is the supported entry point).
-      const sdk = await import('@airwallex/components-sdk');
-      const { payments } = await sdk.init({ env: 'prod', enabledElements: ['payments'] });
-
-      setPhase('redirecting');
-      payments.redirectToCheckout({
-        env: 'prod',
-        mode: 'payment',
-        intent_id,
-        client_secret,
-        currency: 'USD',
-        country_code: 'US',
-        successUrl: `https://www.freshlocksealer.com/checkout/success?payment_method=airwallex&order_number=${encodeURIComponent(order_number)}`,
-      } as any);
-    } catch (err: any) {
-      console.error('airwallex startPayment error:', err);
-      setPhase('error');
-      setErrorMessage(
-        err?.message || 'Something went wrong. Please try again or use PayPal below.',
-      );
+      setPhase('unverified');
+    } catch (error) {
+      if (isExplicitPaymentFailure(error)) {
+        setPhase('failed');
+        setErrorMessage('Your bank declined the payment or could not verify it. Check the details, try another card, or use PayPal.');
+      } else if (!confirmationStarted) {
+        // Creating an intent does not charge the buyer, so an initialization
+        // failure is safe to retry with the same cart and coupon.
+        setPhase('failed');
+        setErrorMessage(error instanceof Error ? error.message : 'Card payment could not be started.');
+      } else {
+        // A confirm network/timeout error has an unknown outcome. Send the buyer
+        // to server-side status verification instead of offering another charge.
+        setPhase('unverified');
+      }
+    } finally {
+      inFlightRef.current = false;
     }
   }
 
+  async function startHostedPayment(googlePayOnly = false) {
+    if (inFlightRef.current || phase === 'unverified' || !validateForm()) return;
+    inFlightRef.current = true;
+    setErrorMessage('');
+    setSetupError('');
+    setPhase('preparing');
+    try {
+      const [intent, payments] = await Promise.all([ensureIntent(), getPayments()]);
+      setPhase('redirecting');
+      payments.redirectToCheckout(buildHostedCheckoutOptions({
+        intentId: intent.intent_id,
+        clientSecret: intent.client_secret,
+        orderNumber: intent.order_number,
+        country: customer.country,
+        googlePayOnly,
+      }));
+    } catch (error) {
+      // redirectToCheckout has not produced a confirmed payment when it throws;
+      // retain cart/form/coupon state and let the buyer choose another route.
+      setPhase('failed');
+      setErrorMessage(error instanceof Error ? error.message : 'Secure checkout could not be started.');
+    } finally {
+      inFlightRef.current = false;
+    }
+  }
+
+  const processing = phase === 'preparing' || phase === 'confirming' || phase === 'redirecting';
+  const paymentLocked = processing || phase === 'unverified';
+
+  // Lock both payment-method radios in the parent while a charge is in flight
+  // or its outcome is unknown. Only an explicit failure releases the channel.
+  useEffect(() => {
+    props.onPaymentLockChange(paymentLocked);
+  }, [paymentLocked, props.onPaymentLockChange]);
+  useEffect(() => () => props.onPaymentLockChange(false), [props.onPaymentLockChange]);
+
   return (
     <div className="w-full">
-      <button
-        type="button"
-        onClick={startPayment}
-        disabled={phase === 'preparing' || phase === 'redirecting'}
-        className="btn-primary w-full rounded-lg px-6 py-3 text-base font-semibold disabled:opacity-60"
-      >
-        {phase === 'preparing' && 'Preparing secure payment…'}
-        {phase === 'redirecting' && 'Redirecting to secure payment page…'}
-        {(phase === 'idle' || phase === 'error') && 'Pay with Card / Google Pay'}
-      </button>
+      <label htmlFor={CARD_CONTAINER_ID} className="mb-2 block text-sm font-medium text-gray-700">
+        Card details
+      </label>
+      <div id={CARD_CONTAINER_ID} className="min-h-[48px] w-full rounded-lg border border-gray-300 bg-white p-3" />
+      <div id={AUTH_FORM_CONTAINER_ID} className="mt-3 w-full overflow-auto" aria-live="polite" />
 
-      {phase === 'error' && (
-        <div className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3">
-          <p className="text-sm text-red-700">{errorMessage}</p>
+      {formMessage && <p className="mt-2 text-sm text-amber-700" role="alert">{formMessage}</p>}
+      {setupError && (
+        <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3" role="alert">
+          <p className="text-sm text-amber-800">{setupError}</p>
           <button
             type="button"
-            onClick={startPayment}
+            onClick={() => {
+              setSetupError('');
+              setCardReady(false);
+              setSetupAttempt((attempt) => attempt + 1);
+            }}
             className="mt-2 text-sm font-semibold text-primary underline"
           >
-            Try card payment again
+            Reload card form
           </button>
         </div>
       )}
 
-      <p className="mt-2 text-[11px] text-gray-400">
-        You&apos;ll be redirected to Airwallex&apos;s secure payment page (Visa / Mastercard /
-        Amex / Google Pay). Your card details never touch our servers.
+      <p className="mt-3 text-xs leading-5 text-gray-600">
+        Your bank may ask you to verify this purchase with a code or app approval — that&apos;s normal, just follow the prompt.
       </p>
+
+      <button
+        type="button"
+        onClick={() => void startCardPayment()}
+        disabled={paymentLocked || !cardReady}
+        className="btn-primary mt-3 w-full rounded-lg px-6 py-3 text-base font-semibold disabled:opacity-60"
+      >
+        {phase === 'preparing' && 'Preparing secure payment…'}
+        {phase === 'confirming' && 'Confirming with your bank…'}
+        {phase === 'redirecting' && 'Checking payment status…'}
+        {(phase === 'idle' || phase === 'failed' || phase === 'unverified') && 'Pay by Card'}
+      </button>
+
+      {phase === 'failed' && (
+        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-4" role="alert">
+          <p className="font-semibold text-red-800">Payment didn&apos;t go through</p>
+          <p className="mt-1 text-sm text-red-700">{errorMessage}</p>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => void startCardPayment()}
+              className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={props.onUsePayPal}
+              className="rounded-lg border border-[#003087] px-4 py-2 text-sm font-semibold text-[#003087]"
+            >
+              Or pay with PayPal
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phase === 'unverified' && pendingOrderNumber && (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-4" role="alert">
+          <p className="font-semibold text-amber-900">Payment status needs checking</p>
+          <p className="mt-1 text-sm text-amber-800">
+            We could not confirm the bank result. Do not submit another payment while we check this attempt.
+          </p>
+          <Link
+            href={buildAirwallexSuccessUrl(pendingOrderNumber)}
+            className="mt-3 inline-block rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white"
+          >
+            Check payment status
+          </Link>
+        </div>
+      )}
+
+      <div className="mt-4 border-t pt-4">
+        <button
+          type="button"
+          onClick={() => void startHostedPayment(true)}
+          disabled={paymentLocked}
+          className="w-full rounded-lg bg-black px-6 py-3 text-sm font-semibold text-white disabled:opacity-60"
+        >
+          Pay with Google Pay
+        </button>
+        <button
+          type="button"
+          onClick={() => void startHostedPayment(false)}
+          disabled={paymentLocked}
+          className="mt-2 w-full text-sm font-semibold text-primary underline disabled:opacity-60"
+        >
+          Use Airwallex secure checkout instead
+        </button>
+        <p className="mt-2 text-[11px] leading-4 text-gray-400">
+          Card details are handled by Airwallex and never touch our servers. Google Pay opens in Airwallex&apos;s secure checkout.
+        </p>
+      </div>
     </div>
   );
 }
