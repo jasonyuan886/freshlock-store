@@ -182,7 +182,8 @@ test('Card flow contains exactly one browser confirm and no manual Native API de
   assert.equal(sourceText.includes('getDeviceFingerprint('), false);
   assert.equal(sourceText.includes('device_data'), false);
   assert.equal(sourceText.includes('/api/airwallex/confirm'), false);
-  assert.match(sourceText, /event\.detail\.completed/);
+  assert.doesNotMatch(sourceText, /event\.detail\.completed/);
+  assert.match(sourceText, /complete\?: boolean/);
 });
 
 test('Failure recovery has the required copy and PayPal switch; unknown outcomes cannot resubmit', () => {

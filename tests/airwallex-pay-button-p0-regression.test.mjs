@@ -58,6 +58,32 @@ test('The ready-or-completed helper rejects an unmounted or incomplete card and 
   assert.equal(isInteractive(true, true), true);
 });
 
+test('Card change consumes the live SDK detail.complete field for complete and incomplete input', () => {
+  const callback = cardEventCallback(component, 'change');
+  const js = ts.transpileModule(callback, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  function runChange(detail) {
+    const completionStates = [];
+    const clearedMessages = [];
+    new Function('event', 'cancelled', 'setCardComplete', 'setFormMessage', js)(
+      { detail }, false,
+      (value) => completionStates.push(value),
+      (value) => clearedMessages.push(value),
+    );
+    return { completionStates, clearedMessages };
+  }
+  assert.deepEqual(runChange({ type: 'card', complete: true, empty: false }), {
+    completionStates: [true], clearedMessages: [''],
+  });
+  assert.deepEqual(runChange({ type: 'card', complete: false, empty: true }), {
+    completionStates: [false], clearedMessages: [],
+  });
+  assert.deepEqual(runChange({ type: 'card', completed: true, empty: false }), {
+    completionStates: [false], clearedMessages: [],
+  }, 'the declaration-only completed field must not mask the live SDK contract');
+});
+
 test('Rebuilding Card Element clears stale ready and completed state', () => {
   assert.match(component.sourceText, /let cancelled = false;\s+setCardReady\(false\);\s+setCardComplete\(false\);/);
   const reload = component.sourceText.indexOf('Reload card form');

@@ -205,8 +205,11 @@ export default function AirwallexPayment(props: Props) {
         });
         card.on('change', (event) => {
           if (cancelled) return;
-          setCardComplete(event.detail.completed === true);
-          if (event.detail.completed) setFormMessage('');
+          // The live payments bundle emits detail.complete. The installed SDK
+          // declaration incorrectly calls this field completed.
+          const complete = (event.detail as unknown as { complete?: boolean }).complete === true;
+          setCardComplete(complete);
+          if (complete) setFormMessage('');
         });
       } catch {
         if (!cancelled) {
