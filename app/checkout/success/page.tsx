@@ -5,9 +5,11 @@ import Link from 'next/link';
 import { useCart } from '@/lib/cart-context';
 import { getAttribution } from '@/lib/attribution';
 
-type CheckoutStatus = 'verifying' | 'invalid' | 'failed' | 'success';
+type CheckoutStatus = 'verifying' | 'invalid' | 'failed' | 'unverified' | 'success';
 
 const CAPTURE_RETURN_TIMEOUT_MS = 90_000;
+const AIRWALLEX_STATUS_REQUEST_TIMEOUT_MS = 15_000;
+const AIRWALLEX_VERIFY_TOTAL_TIMEOUT_MS = 120_000;
 
 // Keep the redirect return under the same deadline as the embedded checkout:
 // one timer covers both the capture response and its JSON body.
@@ -42,6 +44,39 @@ async function fetchJsonWithTimeout(
   }
 }
 
+// Airwallex return requests use the same abort-before-settle semantics as the
+// PayPal return helper, but remain local so the frozen PayPal module/test
+// surface is unchanged. One timer covers fetch and response JSON.
+async function fetchAirwallexJsonWithTimeout(
+  input: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<{ response: Response; data: any }> {
+  const controller = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      const error = new Error(`Airwallex payment request timed out after ${Math.max(0, timeoutMs)}ms`);
+      error.name = 'TimeoutError';
+      reject(error);
+      controller.abort();
+    }, Math.max(0, timeoutMs));
+  });
+  try {
+    const response = await Promise.race([
+      fetch(input, { ...init, signal: controller.signal }),
+      timeoutPromise,
+    ]);
+    const data = await Promise.race([response.json(), timeoutPromise]).catch((error) => {
+      if (error?.name === 'TimeoutError') throw error;
+      return null;
+    });
+    return { response, data };
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 function CheckoutSuccessContent() {
   const searchParams = useSearchParams();
   const paypalToken = searchParams.get('token'); // PayPal order ID
@@ -59,42 +94,65 @@ function CheckoutSuccessContent() {
     if (capturedRef.current) return;
     if (isAirwallexReturn && orderNumber) {
       capturedRef.current = true;
-      (async () => {
+      let cancelled = false;
+      const statusUrl = `/api/airwallex/status?order_number=${encodeURIComponent(orderNumber)}`;
+      const deadlineAt = Date.now() + AIRWALLEX_VERIFY_TOTAL_TIMEOUT_MS;
+      const remainingMs = () => deadlineAt - Date.now();
+      const requestMs = () => Math.min(AIRWALLEX_STATUS_REQUEST_TIMEOUT_MS, remainingMs());
+      const showPaidOrder = (data: any) => {
+        if (cancelled) return;
+        setOrderInfo({
+          order_id: data.orderNumber,
+          paypal_order_id: null,
+          customer_email: data.customer_email,
+          amount_total: data.amount_total,
+        });
+        // Email/GA4 and local cart cleanup are success side effects, not proof
+        // of payment. Only a server-confirmed paid flag reaches this branch.
+        setStatus('success');
+        try { clearCart(); } catch {}
+      };
+      const verifyAirwallexReturn = async () => {
         for (let attempt = 0; attempt < 15; attempt++) {
+          if (cancelled || remainingMs() <= 0) break;
           try {
-            const r = await fetch(`/api/airwallex/status?order_number=${encodeURIComponent(orderNumber)}`);
-            const d = await r.json();
-            if (d?.paid) {
-              setOrderInfo({
-                order_id: d.orderNumber,
-                paypal_order_id: null,
-                customer_email: d.customer_email,
-                amount_total: d.amount_total,
-              });
-              setStatus('success');
-              try { clearCart(); } catch {}
+            const { data } = await fetchAirwallexJsonWithTimeout(statusUrl, {}, requestMs());
+            if (cancelled) return;
+            if (data?.paid) {
+              showPaidOrder(data);
               return;
             }
-            // 主动触发服务端核验（防 webhook 延迟/丢失导致客户看到"联系客服"）
-            if (d?.orderId && attempt < 3) {
+            // 主动触发服务端核验（防 webhook 延迟/丢失导致客户看到"联系客服"）。
+            // POST, its JSON body, and the second GET all share the same total
+            // return-page deadline while retaining their own per-request cap.
+            if (data?.orderId && attempt < 3 && remainingMs() > 0) {
               try {
-                await fetch('/api/airwallex/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intent_id: d.orderId }) });
-                const r2 = await fetch(`/api/airwallex/status?order_number=${encodeURIComponent(orderNumber)}`);
-                const d2 = await r2.json();
-                if (d2?.paid) {
-                  setOrderInfo({ order_id: d2.orderNumber, paypal_order_id: null, customer_email: d2.customer_email, amount_total: d2.amount_total });
-                  setStatus('success');
-                  try { clearCart(); } catch {}
+                await fetchAirwallexJsonWithTimeout('/api/airwallex/status', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ intent_id: data.orderId }),
+                }, requestMs());
+                if (cancelled) return;
+                if (remainingMs() <= 0) break;
+                const { data: secondData } = await fetchAirwallexJsonWithTimeout(statusUrl, {}, requestMs());
+                if (cancelled) return;
+                if (secondData?.paid) {
+                  showPaidOrder(secondData);
                   return;
                 }
               } catch {}
             }
           } catch {}
-          await new Promise((resolve) => setTimeout(resolve, 3000));
+          if (attempt < 14 && remainingMs() > 0) {
+            await new Promise((resolve) => setTimeout(resolve, Math.min(3000, remainingMs())));
+          }
         }
-        setStatus('failed');
-      })();
-      return;
+        // Polling/deadline exhaustion only means the server could not confirm
+        // payment. Do not label it as a bank decline or invite another payment.
+        if (!cancelled) setStatus('unverified');
+      };
+      void verifyAirwallexReturn();
+      return () => { cancelled = true; };
     }
     if (!isPayPalReturn || !paypalToken) {
       setStatus('invalid');
@@ -173,7 +231,7 @@ function CheckoutSuccessContent() {
     };
 
     void capturePayPalReturn();
-  }, [isPayPalReturn, paypalToken, clearCart]);
+  }, [isPayPalReturn, paypalToken, isAirwallexReturn, orderNumber, clearCart]);
 
   if (status === 'verifying') {
     return (
@@ -195,6 +253,28 @@ function CheckoutSuccessContent() {
         </p>
         <div className="flex gap-4 justify-center">
           <Link href="/checkout" className="btn-primary">Return to Checkout</Link>
+          <Link href="/contact" className="px-6 py-3 border-2 border-primary text-primary rounded-lg hover:bg-primary hover:text-white transition">
+            Contact Support
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'unverified') {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-20 text-center">
+        <div className="text-6xl mb-6">⏳</div>
+        <h1 className="text-3xl font-bold text-amber-700 mb-4">Payment status needs checking</h1>
+        <p className="text-gray-600 mb-4">
+          We could not confirm the bank result yet. Please do not submit another payment for this order.
+        </p>
+        <p className="text-gray-500 text-sm mb-8">
+          Order reference: <strong>{orderNumber}</strong>. Refresh to check again, or contact
+          {' '}<strong>support@freshlocksealer.com</strong> if your bank shows a charge.
+        </p>
+        <div className="flex gap-4 justify-center">
+          <button type="button" onClick={() => window.location.reload()} className="btn-primary">Check again</button>
           <Link href="/contact" className="px-6 py-3 border-2 border-primary text-primary rounded-lg hover:bg-primary hover:text-white transition">
             Contact Support
           </Link>

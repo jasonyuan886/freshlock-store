@@ -6,6 +6,9 @@ import { resolveCardBilling, type CardBillingSource } from '@/lib/card-billing';
 import { extractCardErrorMeta, getCardErrorMessage } from '@/lib/card-error';
 import { COUNTRIES } from '@/lib/countries';
 
+export type PayPalPaymentPhase = 'idle' | 'creating' | 'submitting' | 'awaiting_approval' | 'capturing' | 'unverified' | 'succeeded';
+type PayPalPaymentPhaseChange = (phase: PayPalPaymentPhase, orderId?: string) => void;
+
 declare global {
   interface Window {
     paypal?: any;
@@ -37,10 +40,14 @@ interface PayPalButtonsProps {
   contactEmail?: string;
   onSuccess: (orderId: string) => void;
   onError: (message: string) => void;
+  onPaymentPhaseChange?: PayPalPaymentPhaseChange;
 }
 
 const SDK_LOAD_TIMEOUT_MS = 15_000;
 const CREATE_ORDER_TIMEOUT_MS = 50_000;
+// Five minutes leaves room for 3DS and buyer interaction while bounding the
+// local UI wait. It does not claim to cancel PayPal's underlying SDK operation.
+const CARD_SUBMIT_TIMEOUT_MS = 300_000;
 const CAPTURE_ORDER_TIMEOUT_MS = 90_000;
 const CARD_ERROR_REPORT_TIMEOUT_MS = 2_500;
 
@@ -119,6 +126,7 @@ export default function PayPalButtons({
   contactEmail,
   onSuccess,
   onError,
+  onPaymentPhaseChange,
 }: PayPalButtonsProps) {
   const buttonsRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
@@ -129,9 +137,15 @@ export default function PayPalButtons({
   const [billingInfo, setBillingInfo] = useState<CardBillingSource>({
     name: '', address: '', city: '', state: '', postalCode: '', country: 'US',
   });
+  const [cardPaymentLocked, setCardPaymentLocked] = useState(false);
   const cardSubmittingRef = useRef(false);
   const cardFieldsRef = useRef<any>(null);
   const captureInFlightRef = useRef(new Map<string, Promise<void>>());
+  const approvedOrderRef = useRef('');
+  const pendingOrderRef = useRef('');
+  const captureAttemptsRef = useRef(new Map<string, Promise<void>>());
+  const succeededOrderRef = useRef('');
+  const cardPaymentLockedRef = useRef(false);
 
   const setCardProcessing = useCallback((processing: boolean) => {
     cardSubmittingRef.current = processing;
@@ -148,10 +162,45 @@ export default function PayPalButtons({
   // render time, so every callback must read through this ref instead of a
   // closed-over prop. Without it the order is created with the empty shipping
   // address captured on first paint, and "Pay" silently does nothing.
-  const latest = useRef({ items, shippingInfo, shippingMethod, couponCode, contactEmail, onSuccess, onError });
+  const latest = useRef({ items, shippingInfo, shippingMethod, couponCode, contactEmail, onSuccess, onError, onPaymentPhaseChange });
   useEffect(() => {
-    latest.current = { items, shippingInfo, shippingMethod, couponCode, contactEmail, onSuccess, onError };
+    latest.current = { items, shippingInfo, shippingMethod, couponCode, contactEmail, onSuccess, onError, onPaymentPhaseChange };
   });
+
+  const emitPaymentPhase = useCallback((phase: PayPalPaymentPhase, orderId?: string) => {
+    try { latest.current.onPaymentPhaseChange?.(phase, orderId); } catch {}
+  }, []);
+
+  const holdUnknownPayment = useCallback((orderId?: string) => {
+    cardPaymentLockedRef.current = true;
+    setCardPaymentLocked(true);
+    setCardProcessing(false);
+    if (succeededOrderRef.current) return;
+    emitPaymentPhase(
+      'unverified',
+      orderId || approvedOrderRef.current || pendingOrderRef.current || undefined,
+    );
+  }, [emitPaymentPhase, setCardProcessing]);
+
+  const releaseOrHoldAfterPayPalError = useCallback(() => {
+    if (succeededOrderRef.current) return;
+    const approvedOrder = approvedOrderRef.current;
+    const pendingOrder = pendingOrderRef.current;
+    const orderId = approvedOrder || pendingOrder || undefined;
+    if (captureInFlightRef.current.size > 0) {
+      if (orderId) emitPaymentPhase('capturing', orderId);
+      return;
+    }
+    if (cardPaymentLockedRef.current || approvedOrder) {
+      emitPaymentPhase('unverified', orderId);
+      return;
+    }
+    // Only an explicit pre-approval failure/cancellation reaches this release.
+    pendingOrderRef.current = '';
+    cardPaymentLockedRef.current = false;
+    setCardPaymentLocked(false);
+    emitPaymentPhase('idle');
+  }, [emitPaymentPhase]);
 
   const handleError = useCallback((msg: string) => {
     try {
@@ -204,33 +253,77 @@ export default function PayPalButtons({
   }, []);
 
   const createOrder = useCallback(async () => {
-    if (!validateShipping()) throw new Error('Incomplete shipping details');
-    const cartItems = latest.current.items;
-    const si = latest.current.shippingInfo;
-    const { data } = await fetchJsonWithTimeout('/api/paypal', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: cartItems.map((i) => ({
-          name: i.product.name,
-          price: i.product.price,
-          quantity: i.quantity,
-          slug: i.product.slug,
-        })),
-        shippingAddress: si,
-        shippingMethod: latest.current.shippingMethod,
-        shippingCountry: si.country,
-        couponCode: latest.current.couponCode || undefined,
-      }),
-    }, CREATE_ORDER_TIMEOUT_MS);
-    if (data?.orderId) return data.orderId;
-    throw new Error(data?.error || 'Failed to create order');
-  }, [validateShipping]);
+    // A late SDK retry must reuse the persisted attempt, never create a second
+    // PayPal order after this component has entered an unknown/capture state.
+    if (cardPaymentLockedRef.current) {
+      const existingOrder = pendingOrderRef.current || approvedOrderRef.current;
+      if (existingOrder) return existingOrder;
+      holdUnknownPayment();
+      throw new Error('A PayPal submission is already awaiting verification.');
+    }
+    if (!approvedOrderRef.current) emitPaymentPhase('creating');
+    try {
+      if (!validateShipping()) throw new Error('Incomplete shipping details');
+      const cartItems = latest.current.items;
+      const si = latest.current.shippingInfo;
+      const { data } = await fetchJsonWithTimeout('/api/paypal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: cartItems.map((i) => ({
+            name: i.product.name,
+            price: i.product.price,
+            quantity: i.quantity,
+            slug: i.product.slug,
+          })),
+          shippingAddress: si,
+          shippingMethod: latest.current.shippingMethod,
+          shippingCountry: si.country,
+          couponCode: latest.current.couponCode || undefined,
+        }),
+      }, CREATE_ORDER_TIMEOUT_MS);
+      if (data?.orderId) {
+        // Preserve the attempt before approval: a later submit timeout must be
+        // able to offer status verification for this exact order.
+        pendingOrderRef.current = data.orderId;
+        if (cardPaymentLockedRef.current) emitPaymentPhase('unverified', data.orderId);
+        else if (!approvedOrderRef.current) emitPaymentPhase('awaiting_approval', data.orderId);
+        return data.orderId;
+      }
+      throw new Error(data?.error || 'Failed to create order');
+    } catch (error: any) {
+      if (error?.name === 'TimeoutError') holdUnknownPayment(pendingOrderRef.current || undefined);
+      else releaseOrHoldAfterPayPalError();
+      throw error;
+    }
+  }, [validateShipping, emitPaymentPhase, releaseOrHoldAfterPayPalError, holdUnknownPayment]);
 
   const captureOrder = useCallback(
     async (orderId: string) => {
+      // Retain the Promise for the component lifetime, not just while network
+      // I/O is pending. Duplicate/late approvals after completion reuse it.
+      const previousAttempt = captureAttemptsRef.current.get(orderId);
+      if (previousAttempt) return previousAttempt;
       const inFlight = captureInFlightRef.current.get(orderId);
       if (inFlight) return inFlight;
+
+      const expectedOrder = approvedOrderRef.current || pendingOrderRef.current;
+      if (succeededOrderRef.current && succeededOrderRef.current !== orderId) {
+        holdUnknownPayment(succeededOrderRef.current);
+        return;
+      }
+      if (expectedOrder && expectedOrder !== orderId) {
+        holdUnknownPayment(expectedOrder);
+        handleError('PayPal returned a different order ID. Do not pay again; contact support to verify the original submission.');
+        return;
+      }
+
+      pendingOrderRef.current = orderId;
+      approvedOrderRef.current = orderId;
+      cardPaymentLockedRef.current = true;
+      setCardPaymentLocked(true);
+      setCardProcessing(true);
+      emitPaymentPhase('capturing', orderId);
 
       const capture = (async () => {
         try {
@@ -245,17 +338,24 @@ export default function PayPalButtons({
             }),
           }, CAPTURE_ORDER_TIMEOUT_MS);
           if (!data) {
+            holdUnknownPayment(orderId);
             handleError('Payment could not be verified because the server returned an invalid response. Please contact support before retrying.');
             return;
           }
           if (res.ok && data.success) {
+            succeededOrderRef.current = orderId;
+            emitPaymentPhase('succeeded', orderId);
             const emailStatus = data.confirmationEmailStatus;
             if (['sent', 'failed', 'not_configured', 'no_email'].includes(emailStatus)) {
               try { window.sessionStorage.setItem(`freshlock_confirmation_email_${orderId}`, emailStatus); } catch {}
             }
             handleSuccess(data.orderId || orderId);
-          } else handleError(data.error || 'Payment failed. Please contact support before retrying.');
+          } else {
+            holdUnknownPayment(orderId);
+            handleError(data.error || 'Payment failed. Please contact support before retrying.');
+          }
         } catch (e: any) {
+          holdUnknownPayment(orderId);
           if (e?.name === 'TimeoutError') {
             handleError('Payment verification timed out. Please refresh the page to check your order status or contact support before attempting another payment.');
           } else {
@@ -267,9 +367,10 @@ export default function PayPalButtons({
         }
       })();
       captureInFlightRef.current.set(orderId, capture);
+      captureAttemptsRef.current.set(orderId, capture);
       return capture;
     },
-    [buildOrderPayload, handleSuccess, handleError, setCardProcessing]
+    [buildOrderPayload, handleSuccess, handleError, setCardProcessing, emitPaymentPhase, holdUnknownPayment]
   );
 
   // 1) Load the PayPal SDK exactly once per mount.
@@ -377,6 +478,7 @@ export default function PayPalButtons({
             return actions.resolve();
           },
           onCancel: () => {
+            releaseOrHoldAfterPayPalError();
             handleError(
               'PayPal checkout was cancelled. You can try again, or use the card form below.'
             );
@@ -386,6 +488,7 @@ export default function PayPalButtons({
           },
           onError: (err: any) => {
             console.error('PayPal button error', err);
+            releaseOrHoldAfterPayPalError();
             handleError(
               'PayPal payment failed. Please try again or use the card form below.'
             );
@@ -409,6 +512,7 @@ export default function PayPalButtons({
         },
         onError: async (err: any) => {
           setCardProcessing(false);
+          releaseOrHoldAfterPayPalError();
           const meta = extractCardErrorMeta(err);
           console.error('CardFields error', meta);
           const reference = await reportCardError(err, 'card-fields-error');
@@ -437,10 +541,10 @@ export default function PayPalButtons({
     }
 
     setLoading(false);
-  }, [sdkReady, createOrder, captureOrder, handleError, validateShipping, setCardProcessing]);
+  }, [sdkReady, createOrder, captureOrder, handleError, validateShipping, setCardProcessing, releaseOrHoldAfterPayPalError]);
 
   const submitCard = async () => {
-    if (cardSubmittingRef.current) return;
+    if (cardSubmittingRef.current || cardPaymentLockedRef.current || approvedOrderRef.current) return;
     if (!validateShipping()) return;
     if (!cardFieldsRef.current) {
       handleError('Card form is not ready yet. Please refresh the page and try again.');
@@ -456,15 +560,48 @@ export default function PayPalButtons({
       return;
     }
     setCardProcessing(true);
+    if (!approvedOrderRef.current) emitPaymentPhase('submitting');
     buildOrderPayload();
+
+    let submitTimeout: ReturnType<typeof setTimeout> | undefined;
+    const submitDeadline = new Promise<never>((_, reject) => {
+      submitTimeout = setTimeout(() => {
+        const timeoutError = new Error(`CardFields submit timed out after ${CARD_SUBMIT_TIMEOUT_MS}ms`);
+        timeoutError.name = 'TimeoutError';
+        reject(timeoutError);
+      }, CARD_SUBMIT_TIMEOUT_MS);
+    });
     try {
-      await cardFieldsRef.current.submit(submission);
-    } catch (e) {
+      const sdkSubmit = cardFieldsRef.current.submit(submission);
+      // Promise.race restores only the local UI. The SDK promise remains alive:
+      // a legitimate late onApprove may still verify this same pending order.
+      await Promise.race([sdkSubmit, submitDeadline]);
+    } catch (e: any) {
+      if (e?.name === 'TimeoutError') {
+        // Once approval/capture owns the attempt, its own deadline and result
+        // are authoritative; an unresolved submit promise must not regress it.
+        if (approvedOrderRef.current || captureInFlightRef.current.size > 0 || succeededOrderRef.current) return;
+        const orderId = pendingOrderRef.current || undefined;
+        holdUnknownPayment(orderId);
+        handleError(orderId
+          ? 'We could not confirm your PayPal card submission before the deadline. Do not pay again or use another payment method. Check payment status or contact support.'
+          : 'Your card submission result is unknown, and no PayPal order ID is available. Do not pay again or use another payment method. Contact support or check your payment status later.');
+        return;
+      }
+      if (cardPaymentLockedRef.current || approvedOrderRef.current || succeededOrderRef.current) {
+        holdUnknownPayment(pendingOrderRef.current || approvedOrderRef.current || undefined);
+        return;
+      }
+      // An explicit rejection before approval is safe to release. A timeout or
+      // submitted/unknown attempt never reaches this branch.
       if (captureInFlightRef.current.size === 0) setCardProcessing(false);
+      releaseOrHoldAfterPayPalError();
       const meta = extractCardErrorMeta(e);
       console.error('Card submit error', meta);
       const reference = await reportCardError(e, 'card-submit-error');
       handleError(withSupportReference(getCardErrorMessage(meta.issue), reference));
+    } finally {
+      if (submitTimeout) clearTimeout(submitTimeout);
     }
   };
 
@@ -473,6 +610,7 @@ export default function PayPalButtons({
   };
 
   const billingInputClass = 'w-full h-11 px-3 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#005B52] focus:border-transparent';
+  const cardControlsLocked = cardSubmitting || cardPaymentLocked;
 
   return (
     <div className="w-full">
@@ -491,7 +629,10 @@ export default function PayPalButtons({
             <div className="flex-1 h-px bg-gray-200" />
           </div>
 
-          <div className="space-y-2">
+          <div
+            aria-disabled={cardControlsLocked}
+            className={`space-y-2 ${cardControlsLocked ? 'pointer-events-none opacity-60' : ''}`}
+          >
             <div
               id="fl-card-number"
               className="min-h-10 border border-gray-300 rounded-md bg-white"
@@ -514,7 +655,7 @@ export default function PayPalButtons({
                 type="checkbox"
                 name="billingSameAsShipping"
                 checked={billingSameAsShipping}
-                disabled={cardSubmitting}
+                disabled={cardControlsLocked}
                 onChange={(event) => setBillingSameAsShipping(event.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[#005B52] focus:ring-[#005B52]"
               />
@@ -527,7 +668,7 @@ export default function PayPalButtons({
             </label>
 
             {!billingSameAsShipping && (
-              <fieldset className="mt-3 space-y-3" disabled={cardSubmitting}>
+              <fieldset className="mt-3 space-y-3" disabled={cardControlsLocked}>
                 <legend className="sr-only">Card billing address</legend>
                 <p className="text-xs text-gray-500">
                   Enter the cardholder name and billing address exactly as shown on your card statement.
@@ -628,10 +769,10 @@ export default function PayPalButtons({
           <button
             type="button"
             onClick={submitCard}
-            disabled={cardSubmitting}
+            disabled={cardControlsLocked}
             className="mt-3 w-full h-11 rounded-md bg-gray-900 text-white font-semibold text-sm disabled:opacity-60"
           >
-            {cardSubmitting ? 'Processing…' : `Pay $${totalPrice.toFixed(2)}`}
+            {cardSubmitting ? 'Processing…' : cardPaymentLocked ? 'Payment submitted' : `Pay $${totalPrice.toFixed(2)}`}
           </button>
 
           <p className="mt-2 text-[11px] text-gray-500">
