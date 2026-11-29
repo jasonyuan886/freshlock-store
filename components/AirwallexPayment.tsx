@@ -30,6 +30,7 @@ type Props = {
   shippingPostalCode: string;
   shippingCountry: string;
   onPaymentLockChange: (locked: boolean) => void;
+  onValidationError: (validation: { field: CheckoutField; message: string } | null) => void;
   onUsePayPal: () => void;
 };
 
@@ -58,6 +59,12 @@ function getPaymentErrorMessage(error: unknown, fallback: string): string {
   return error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
     ? error.message
     : fallback;
+}
+
+function isCardElementInteractive(ready: boolean, complete: boolean): boolean {
+  // A completed change event proves that the mounted iframe accepted input,
+  // even if its earlier one-shot ready notification was not delivered.
+  return ready || complete;
 }
 
 export default function AirwallexPayment(props: Props) {
@@ -109,6 +116,7 @@ export default function AirwallexPayment(props: Props) {
   }), [props.items, props.shippingMethod, props.couponCode, customer]);
   const latestCheckoutSignatureRef = useRef(checkoutSignature);
   latestCheckoutSignatureRef.current = checkoutSignature;
+  const previousCustomerRef = useRef(customer);
 
   function isAttemptActive(attempt: number): boolean {
     return mountedRef.current && attemptRef.current === attempt;
@@ -161,6 +169,8 @@ export default function AirwallexPayment(props: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    setCardReady(false);
+    setCardComplete(false);
 
     async function setupCardElement() {
       try {
@@ -216,6 +226,13 @@ export default function AirwallexPayment(props: Props) {
   }, [setupAttempt]);
 
   useEffect(() => {
+    if (previousCustomerRef.current === customer) return;
+    previousCustomerRef.current = customer;
+    // Remove a stale validation summary as soon as the buyer edits the form.
+    setFormMessage('');
+  }, [customer]);
+
+  useEffect(() => {
     const handlePageShow = (event: PageTransitionEvent) => {
       if (!event.persisted || !mountedRef.current || phaseRef.current !== 'redirecting') return;
       clearRedirectRecovery();
@@ -228,7 +245,8 @@ export default function AirwallexPayment(props: Props) {
   }, []);
 
   function focusCheckoutField(field: CheckoutField) {
-    const input = document.querySelector(`[name="${field}"]`) as HTMLElement | null;
+    const input = (document.querySelector(`[name="${field}"]`) ||
+      (field === 'country' ? document.querySelector('[aria-label="Country"]') : null)) as HTMLElement | null;
     input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     window.setTimeout(() => input?.focus(), 300);
   }
@@ -237,10 +255,12 @@ export default function AirwallexPayment(props: Props) {
     const validation = validateAirwallexCustomer(customer);
     if (validation) {
       setFormMessage(validation.message);
+      props.onValidationError(validation);
       focusCheckoutField(validation.field);
       return false;
     }
     setFormMessage('');
+    props.onValidationError(null);
     return true;
   }
 
@@ -315,12 +335,15 @@ export default function AirwallexPayment(props: Props) {
   async function startCardPayment() {
     if (inFlightRef.current || ['preparing', 'confirming', 'redirecting', 'unverified'].includes(phase) || !validateForm()) return;
     const card = cardRef.current;
-    if (!card || !cardReady) {
+    if (!card || !isCardElementInteractive(cardReady, cardComplete)) {
       setSetupError('The secure card form is not ready yet. Please try again in a moment.');
       return;
     }
     if (!cardComplete) {
       setFormMessage('Please complete your card details before paying.');
+      const container = document.getElementById(CARD_CONTAINER_ID);
+      container?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => cardRef.current?.focus(), 300);
       return;
     }
 
@@ -436,6 +459,13 @@ export default function AirwallexPayment(props: Props) {
 
   const processing = phase === 'preparing' || phase === 'confirming' || phase === 'redirecting';
   const paymentLocked = processing || phase === 'unverified';
+  const payHelpMessage = formMessage || (paymentLocked
+    ? phase === 'unverified'
+      ? 'Payment status is being checked. Do not submit another payment.'
+      : 'Payment is in progress. Please wait without submitting again.'
+    : !isCardElementInteractive(cardReady, cardComplete) && !setupError
+      ? 'Enter your card details to enable Pay by Card.'
+      : '');
 
   // Lock both payment-method radios in the parent while a charge is in flight
   // or its outcome is unknown. Only an explicit failure releases the channel.
@@ -452,7 +482,6 @@ export default function AirwallexPayment(props: Props) {
       <div id={CARD_CONTAINER_ID} className="min-h-[48px] w-full rounded-lg border border-gray-300 bg-white p-3" />
       <div id={AUTH_FORM_CONTAINER_ID} className="mt-3 w-full overflow-auto" aria-live="polite" />
 
-      {formMessage && <p className="mt-2 text-sm text-amber-700" role="alert">{formMessage}</p>}
       {setupError && (
         <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3" role="alert">
           <p className="text-sm text-amber-800">{setupError}</p>
@@ -461,6 +490,7 @@ export default function AirwallexPayment(props: Props) {
             onClick={() => {
               setSetupError('');
               setCardReady(false);
+              setCardComplete(false);
               setSetupAttempt((attempt) => attempt + 1);
             }}
             className="mt-2 text-sm font-semibold text-primary underline"
@@ -474,10 +504,23 @@ export default function AirwallexPayment(props: Props) {
         Your bank may ask you to verify this purchase with a code or app approval — that&apos;s normal, just follow the prompt.
       </p>
 
+      {payHelpMessage && (
+        <p
+          id="airwallex-pay-help"
+          className={formMessage
+            ? 'mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700'
+            : 'mt-3 text-sm text-gray-600'}
+          role={formMessage ? 'alert' : 'status'}
+        >
+          {payHelpMessage}
+        </p>
+      )}
+
       <button
         type="button"
         onClick={() => void startCardPayment()}
-        disabled={paymentLocked || !cardReady}
+        aria-describedby={payHelpMessage ? 'airwallex-pay-help' : undefined}
+        disabled={paymentLocked || !isCardElementInteractive(cardReady, cardComplete)}
         className="btn-primary mt-3 w-full rounded-lg px-6 py-3 text-base font-semibold disabled:opacity-60"
       >
         {phase === 'preparing' && 'Preparing secure payment…'}
