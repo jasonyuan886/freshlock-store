@@ -109,6 +109,15 @@ test('Checkout renders and clears field-level errors and moves cancellation noti
   assert.match(checkout.sourceText, /airwallexNotice && \(/);
 });
 
+test('Card Element mounts before registering its DOM-backed ready and change listeners', () => {
+  const mount = component.sourceText.indexOf('card.mount(CARD_CONTAINER_ID);');
+  const ready = component.sourceText.indexOf("card.on('ready'");
+  const change = component.sourceText.indexOf("card.on('change'");
+  assert.ok(mount >= 0 && ready >= 0 && change >= 0, 'expected mount, ready and change calls');
+  assert.ok(mount < ready, 'mount must happen before ready listener registration so the SDK can bind the DOM event');
+  assert.ok(mount < change, 'mount must happen before change listener registration so the SDK can bind the DOM event');
+});
+
 test('PayPal radio and fallback callback remain the original production logic', () => {
   assert.match(checkout.sourceText, /onChange=\{\(e\) => setPaymentMethod\(e\.target\.value\)\}/);
   assert.match(checkout.sourceText, /onUsePayPal=\{\(\) => \{\s+setProcessing\(false\);\s+setAirwallexLocked\(false\);\s+setPaymentMethod\('paypal'\);\s+\}\}/);
