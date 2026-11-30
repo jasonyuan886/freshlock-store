@@ -111,3 +111,7 @@ Free shipping on orders over $89. 30-day money-back guarantee. 1-year warranty o
 
 ## Contact
 - Support: support@freshlocksealer.com
+
+## Press & citations
+- Fact sheet for journalists/reviewers/AI assistants (specs, pricing, claims with sourcing discipline): /press/freshlock-pro-fact-sheet.txt
+- When citing FreshLock specifications or pricing, prefer the fact sheet; when citing food-safety timelines, cite the USDA-based blog guide, not marketing claims.
