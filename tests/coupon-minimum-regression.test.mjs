@@ -29,7 +29,15 @@ function loadCoupons() {
     { Date: FixedDate },
     { filename: path.pathname },
   );
-  wrapper(module.exports, (id) => { throw new Error(`Unexpected require: ${id}`); }, module);
+  wrapper(module.exports, (id) => {
+    if (id === '@/data/coupons.json') {
+      return {
+        __esModule: true,
+        default: JSON.parse(readFileSync(new URL('data/coupons.json', root), 'utf8')),
+      };
+    }
+    throw new Error(`Unexpected require: ${id}`);
+  }, module);
   return module.exports;
 }
 

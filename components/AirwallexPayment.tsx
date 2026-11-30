@@ -15,6 +15,14 @@ import {
   type AirwallexCustomer,
   type CheckoutField,
 } from '@/lib/airwallex-checkout';
+import {
+  isCardDisabledForSession,
+  nextCardFailureCount,
+  readCardFailureCount,
+  writeCardFailureCount,
+  type CardAttemptOutcome,
+  type CardFailureSessionStore,
+} from '@/lib/airwallex-card-failures';
 
 type Props = {
   items: Array<{ slug: string; quantity: number }>;
@@ -67,6 +75,15 @@ function isCardElementInteractive(ready: boolean, complete: boolean): boolean {
   return ready || complete;
 }
 
+function getCardFailureSessionStore(): CardFailureSessionStore | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 export default function AirwallexPayment(props: Props) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [errorMessage, setErrorMessage] = useState('');
@@ -75,6 +92,13 @@ export default function AirwallexPayment(props: Props) {
   const [setupAttempt, setSetupAttempt] = useState(0);
   const [cardReady, setCardReady] = useState(false);
   const [cardComplete, setCardComplete] = useState(false);
+  // Only a bounded 0–2 strike count survives a payment-method remount in this
+  // browser tab. No card, billing, customer or cross-session identifier is stored.
+  // Restore after hydration so a persisted count cannot make server/client markup differ.
+  const [cardFailureCount, setCardFailureCount] = useState(0);
+  const cardFailureCountRef = useRef(cardFailureCount);
+  cardFailureCountRef.current = cardFailureCount;
+  const cardDisabled = isCardDisabledForSession(cardFailureCount);
   const [pendingOrderNumber, setPendingOrderNumber] = useState('');
   const paymentsRef = useRef<Payment.Airwallex | null>(null);
   const cardRef = useRef<Payment.CardElementType | null>(null);
@@ -157,8 +181,19 @@ export default function AirwallexPayment(props: Props) {
     if (attemptRef.current === attempt) inFlightRef.current = false;
   }
 
+  function recordCardOutcome(outcome: CardAttemptOutcome): void {
+    if (!mountedRef.current) return;
+    const next = nextCardFailureCount(cardFailureCountRef.current, outcome);
+    cardFailureCountRef.current = next;
+    writeCardFailureCount(getCardFailureSessionStore(), next);
+    setCardFailureCount(next);
+  }
+
   useEffect(() => {
     mountedRef.current = true;
+    const storedCardFailureCount = readCardFailureCount(getCardFailureSessionStore());
+    cardFailureCountRef.current = storedCardFailureCount;
+    setCardFailureCount(storedCardFailureCount);
     return () => {
       mountedRef.current = false;
       attemptRef.current += 1;
@@ -339,7 +374,7 @@ export default function AirwallexPayment(props: Props) {
   }
 
   async function startCardPayment() {
-    if (inFlightRef.current || ['preparing', 'confirming', 'redirecting', 'unverified'].includes(phase) || !validateForm()) return;
+    if (cardDisabled || inFlightRef.current || ['preparing', 'confirming', 'redirecting', 'unverified'].includes(phase) || !validateForm()) return;
     const card = cardRef.current;
     if (!card || !isCardElementInteractive(cardReady, cardComplete)) {
       setSetupError('The secure card form is not ready yet. Please try again in a moment.');
@@ -380,26 +415,31 @@ export default function AirwallexPayment(props: Props) {
       assertCheckoutUnchanged(intent.checkoutSignature);
 
       if (result.status === 'SUCCEEDED') {
+        recordCardOutcome('succeeded');
         phaseRef.current = 'redirecting';
         setPhase('redirecting');
         window.location.assign(buildAirwallexSuccessUrl(intent.order_number, window.location.origin));
         return;
       }
       if (result.status === 'REQUIRES_PAYMENT_METHOD' || result.status === 'CANCELLED') {
+        recordCardOutcome('explicit_failure');
         if (result.status === 'CANCELLED') intentRef.current = null;
         setPhase('failed');
         setErrorMessage('Your card or bank verification was not completed. No payment has been confirmed.');
         return;
       }
 
+      recordCardOutcome('unknown');
       setPhase('unverified');
     } catch (error) {
       if (!isAttemptActive(attempt)) return;
       if (isPaymentCancellation(error)) intentRef.current = null;
       if (isExplicitPaymentFailure(error)) {
+        recordCardOutcome('explicit_failure');
         setPhase('failed');
         setErrorMessage('Your bank declined the payment or could not verify it. Check the details, try another card, or use PayPal.');
       } else if (!confirmationStarted) {
+        recordCardOutcome('pre_confirmation_failure');
         // Creating an intent does not charge the buyer, so an initialization
         // failure is safe to retry with the same cart and coupon.
         setPhase('failed');
@@ -407,6 +447,7 @@ export default function AirwallexPayment(props: Props) {
           ? 'Secure payment setup timed out before card confirmation was sent. No payment has been confirmed; please try again.'
           : getPaymentErrorMessage(error, 'Card payment could not be started.'));
       } else {
+        recordCardOutcome('unknown');
         // Once confirm was called, a network/timeout error has an unknown
         // outcome. Status verification is safe; another charge is not.
         setPhase('unverified');
@@ -482,13 +523,13 @@ export default function AirwallexPayment(props: Props) {
 
   return (
     <div className="w-full">
-      <label htmlFor={CARD_CONTAINER_ID} className="mb-2 block text-sm font-medium text-gray-700">
+      <label htmlFor={CARD_CONTAINER_ID} hidden={cardDisabled} className="mb-2 block text-sm font-medium text-gray-700">
         Card details
       </label>
-      <div id={CARD_CONTAINER_ID} className="min-h-[48px] w-full rounded-lg border border-gray-300 bg-white p-3" />
-      <div id={AUTH_FORM_CONTAINER_ID} className="mt-3 w-full overflow-auto" aria-live="polite" />
+      <div id={CARD_CONTAINER_ID} hidden={cardDisabled} className="min-h-[48px] w-full rounded-lg border border-gray-300 bg-white p-3" />
+      <div id={AUTH_FORM_CONTAINER_ID} hidden={cardDisabled} className="mt-3 w-full overflow-auto" aria-live="polite" />
 
-      {setupError && (
+      {setupError && !cardDisabled && (
         <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3" role="alert">
           <p className="text-sm text-amber-800">{setupError}</p>
           <button
@@ -506,11 +547,11 @@ export default function AirwallexPayment(props: Props) {
         </div>
       )}
 
-      <p className="mt-3 text-xs leading-5 text-gray-600">
+      <p hidden={cardDisabled} className="mt-3 text-xs leading-5 text-gray-600">
         Your bank may ask you to verify this purchase with a code or app approval — that&apos;s normal, just follow the prompt.
       </p>
 
-      {payHelpMessage && (
+      {payHelpMessage && !cardDisabled && (
         <p
           id="airwallex-pay-help"
           className={formMessage
@@ -522,20 +563,22 @@ export default function AirwallexPayment(props: Props) {
         </p>
       )}
 
-      <button
-        type="button"
-        onClick={() => void startCardPayment()}
-        aria-describedby={payHelpMessage ? 'airwallex-pay-help' : undefined}
-        disabled={paymentLocked || !isCardElementInteractive(cardReady, cardComplete)}
-        className="btn-primary mt-3 w-full rounded-lg px-6 py-3 text-base font-semibold disabled:opacity-60"
-      >
-        {phase === 'preparing' && 'Preparing secure payment…'}
-        {phase === 'confirming' && 'Confirming with your bank…'}
-        {phase === 'redirecting' && 'Checking payment status…'}
-        {(phase === 'idle' || phase === 'failed' || phase === 'unverified') && 'Pay by Card'}
-      </button>
+      {!cardDisabled && (
+        <button
+          type="button"
+          onClick={() => void startCardPayment()}
+          aria-describedby={payHelpMessage ? 'airwallex-pay-help' : undefined}
+          disabled={paymentLocked || !isCardElementInteractive(cardReady, cardComplete)}
+          className="btn-primary mt-3 w-full rounded-lg px-6 py-3 text-base font-semibold disabled:opacity-60"
+        >
+          {phase === 'preparing' && 'Preparing secure payment…'}
+          {phase === 'confirming' && 'Confirming with your bank…'}
+          {phase === 'redirecting' && 'Checking payment status…'}
+          {(phase === 'idle' || phase === 'failed' || phase === 'unverified') && 'Pay by Card'}
+        </button>
+      )}
 
-      {phase === 'failed' && (
+      {phase === 'failed' && !cardDisabled && (
         <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-4" role="alert">
           <p className="font-semibold text-red-800">Payment didn&apos;t go through</p>
           <p className="mt-1 text-sm text-red-700">{errorMessage}</p>
@@ -555,6 +598,26 @@ export default function AirwallexPayment(props: Props) {
               Or pay with PayPal
             </button>
           </div>
+        </div>
+      )}
+
+      {cardDisabled && (
+        <div
+          data-testid="card-session-fallback"
+          className="mt-3 rounded-lg border border-red-200 bg-red-50 p-4"
+          role="alert"
+        >
+          <p className="font-semibold text-red-800">Card payment is unavailable for this checkout session</p>
+          <p className="mt-1 text-sm text-red-700">
+            Two card attempts were not completed. Choose PayPal below, or use the existing Google Pay option.
+          </p>
+          <button
+            type="button"
+            onClick={props.onUsePayPal}
+            className="mt-3 rounded-lg border border-[#003087] px-4 py-2 text-sm font-semibold text-[#003087]"
+          >
+            Pay with PayPal
+          </button>
         </div>
       )}
 
