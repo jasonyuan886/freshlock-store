@@ -168,3 +168,17 @@ The FreshLock Handheld Vacuum Sealer, paired with its BPA-free valve bags, gives
 ---
 
 *Ready to elevate your sous vide game? The [FreshLock Starter Kit](/) includes a handheld vacuum sealer and 30 BPA-free valve bags for $79.99 — everything you need to start cooking sous vide tonight.*
+
+## FAQ
+
+**Do you need a vacuum sealer for sous vide?**
+No — the water displacement method with zip bags works for most cooks, and reusable silicone bags cover many jobs. A vacuum sealer earns its place when you cook sous vide weekly, seal liquids or marinades, or freeze portions ahead. See our [full comparison](/blog/vacuum-sealer-vs-hand-pump-comparison) if you're deciding between tools.
+
+**Can you use valve bags for sous vide?**
+Only if the bag is rated for the cooking temperature. Most zipper valve bags are built for storage, not boiling — check the manufacturer's heat rating first. For cooking, heat-seal embossed bags rated to sous vide temperatures are the safe default.
+
+**What suction power do you need for sous vide bags?**
+A firm vacuum matters less than a clean, moisture-free seal line. Wipe the top 5 cm (2 inches) of the bag dry before sealing, and use a pulse or gentle mode for delicate proteins.
+
+**Is vacuum sealing safer than zip bags for sous vide?**
+Both are safe when bags are food-grade and rated for the temperature. The practical advantage of vacuum bags is consistency: no floating, no air pockets, even cooking edge to edge.

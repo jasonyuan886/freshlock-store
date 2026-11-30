@@ -86,3 +86,17 @@ A handheld vacuum sealer is worth its weight in salmon fillets for anyone who bu
 > **Check out the FreshLock handheld vacuum sealer →**
 >
 > [Shop FreshLock Starter Kit](/products/freshlock-starter-kit)
+
+## FAQ
+
+**How long does vacuum sealed fish last in the freezer?**
+USDA quality windows: fatty fish like salmon 2–3 months, lean fish 6–8 months, sealed tight at 0°F. Vacuum sealing keeps quality at the top of those windows by blocking the oxygen that turns fish fats rancid — it does not extend them indefinitely.
+
+**Why must fish be thawed out of the vacuum bag?**
+Because *Clostridium botulinum* — the bacteria behind botulism — grows precisely in the cool, moist, low-oxygen environment inside a thawing sealed fish package. Open the bag, thaw on a plate in the fridge, and the risk disappears.
+
+**Should you wash fish before vacuum sealing?**
+Pat it dry, don't soak it. Surface moisture becomes ice crystals and dilutes flavor. A dry fillet seals cleaner and freezes with better texture.
+
+**Can you vacuum seal shellfish?**
+Yes — shrimp and scallops freeze well sealed (6–9 months quality). Cook crab and lobster meat first, cool completely, then seal with as little liquid as possible.

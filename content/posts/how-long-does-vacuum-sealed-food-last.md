@@ -147,3 +147,17 @@ A quality handheld sealer like FreshLock (**-60 kPa suction**, USB-C rechargeabl
 > **Check out the FreshLock handheld vacuum sealer →**
 >
 > [Shop FreshLock Starter Kit](/products/freshlock-starter-kit)
+
+## FAQ
+
+**Does vacuum sealed food last longer in the fridge?**
+It depends on the food. Produce, opened dry goods, and cooked dishes keep noticeably longer. Raw meat, poultry, and fish follow the same USDA refrigerated timelines whether sealed or not — vacuum sealing is not a substitute for freezing or for the [USDA cold-storage chart](https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts).
+
+**Can vacuum sealed meat really last 2–3 years in the freezer?**
+Freezer charts are quality guides, not safety cliffs — food at 0°F stays safe indefinitely. Maker-published charts (2–3 years for whole cuts) reflect quality under perfect sealing; USDA quality windows are more conservative. Plan on the maker's numbers for whole cuts and about a year for ground meat, and you'll be inside every official table.
+
+**Why did my vacuum sealed bag puff up in the fridge?**
+A swollen bag means gas-producing bacteria — discard the contents without opening it near food, and review your cold chain. Swelling is never normal and never safe to taste-test.
+
+**Do you have to thaw vacuum sealed fish out of the bag?**
+Yes. Thawing sealed fish in the fridge creates the low-oxygen, cool, moist conditions *C. botulinum* prefers. Open the package and thaw on a plate.

@@ -161,3 +161,17 @@ The **[FreshLock Pro handheld vacuum sealer](/products/freshlock-pro)** delivers
 [**Get FreshLock Pro →**](/products/freshlock-pro)
 
 Prefer an all-in-one bundle? The [**FreshLock Starter Kit**](/products/freshlock-starter-kit) includes the sealer plus 30 BPA-free vacuum bags in three sizes.
+
+## FAQ
+
+**How many times can you reuse a vacuum sealer bag?**
+With gentle use and hand washing, embossed valve bags commonly survive 20–50+ reuses; some owners report hundreds. Retire a bag when the valve weeps, the zipper track holds grit you can't clean, or the plastic turns cloudy and scratched.
+
+**Can you wash valve bags in the dishwasher?**
+Hand washing is safer: hot dishwasher jets can fatigue the one-way valve and deform the zipper track. Warm water, a drop of dish soap, a bottle brush through the valve area, then air-dry fully open.
+
+**Are reusable bags as airtight as single-use?**
+A quality valve in good condition is just as airtight as a fresh heat seal — the seal failure point is almost always the zipper, not the valve. Close the zipper fully across its length, every time, with dry fingers.
+
+**What should you never seal in a reused bag?**
+Raw meat juices are fine if the bag is washed and dried thoroughly, but retire bags after raw poultry. Never reuse a bag for ready-to-eat food after it held raw proteins.
