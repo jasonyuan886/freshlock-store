@@ -4,6 +4,7 @@ slug: "vacuum-sealer-bag-sizes-rolls-complete-guide"
 date: "2026-11-30"
 author: "FreshLock Team"
 tags: ["vacuum sealer bag sizes", "vacuum sealer bags", "vacuum sealer rolls", "embossed vs smooth vacuum bags"]
+image: "/images/og/vacuum-sealer-bag-sizes-rolls-complete-guide.jpg"
 description: "Pre-cut or rolls? Quart, gallon or pint? Embossed or smooth? The complete guide to vacuum sealer bag sizes — stop wasting money on the wrong bags."
 ---
 
