@@ -4,6 +4,7 @@ slug: "vacuum-sealing-wet-foods-marinades-soups-wet-mode-guide"
 date: "2026-11-30"
 author: "FreshLock Team"
 tags: ["vacuum sealing wet food", "vacuum seal marinade", "vacuum sealing soup liquid", "wet mode vacuum sealer"]
+image: "/images/og/vacuum-sealing-wet-foods-marinades-soups-wet-mode-guide.jpg"
 description: "Regular vacuum mode sucks the juice right out of marinated chicken and pulls soup toward the seal strip. Wet mode exists for exactly this. Here's how to seal liquids without losing a drop."
 ---
 
