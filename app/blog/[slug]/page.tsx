@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getAllPosts, getPostBySlug, getRelatedPosts } from '@/lib/blog';
+import { generateBreadcrumbSchema } from '@/lib/schema';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -115,11 +116,21 @@ export default async function BlogPostPage({ params }: PageProps) {
     mainEntityOfPage: `https://www.freshlocksealer.com/blog/${slug}`,
   };
 
+  const breadcrumbJsonLd = generateBreadcrumbSchema([
+    { name: 'Home', url: 'https://www.freshlocksealer.com' },
+    { name: 'Blog', url: 'https://www.freshlocksealer.com/blog' },
+    { name: post.title, url: `https://www.freshlocksealer.com/blog/${slug}` },
+  ]);
+
   return (
     <div className="bg-white">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
       {faqJsonLd && (
         <script

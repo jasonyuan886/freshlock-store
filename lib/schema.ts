@@ -7,23 +7,15 @@ function absoluteUrl(path: string) {
 }
 
 function computeAggregateRating(reviews?: Review[]) {
-  // When we have actual review data compute from it; otherwise fall back to a
-  // realistic distribution. Always use a non-perfect average (not 5.0).
-  if (reviews && reviews.length > 0) {
-    const sum = reviews.reduce((s, r) => s + r.rating, 0);
-    const avg = sum / reviews.length;
-    return {
-      '@type': 'AggregateRating',
-      ratingValue: avg.toFixed(1),
-      reviewCount: String(reviews.length),
-      bestRating: '5',
-      worstRating: '1',
-    };
-  }
+  // Only emit AggregateRating when backed by real review data. Fabricated
+  // ratings are a Google spam-policy liability and erode AI-engine trust.
+  if (!reviews || reviews.length === 0) return null;
+  const sum = reviews.reduce((s, r) => s + r.rating, 0);
+  const avg = sum / reviews.length;
   return {
     '@type': 'AggregateRating',
-    ratingValue: '4.6',
-    reviewCount: '47',
+    ratingValue: avg.toFixed(1),
+    reviewCount: String(reviews.length),
     bestRating: '5',
     worstRating: '1',
   };
@@ -122,7 +114,7 @@ export function generateProductSchema(product: Product, reviews?: Review[]) {
         returnFees: 'https://schema.org/ReturnFeesCustomerResponsibility',
       },
     },
-    aggregateRating,
+    ...(aggregateRating ? { aggregateRating } : {}),
     ...(reviewList ? { review: reviewList } : {}),
   };
 }
