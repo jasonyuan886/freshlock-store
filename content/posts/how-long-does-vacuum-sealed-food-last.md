@@ -28,19 +28,25 @@ Vacuum sealing does **not** kill bacteria (including the dangerous anaerobic kin
 
 ## Shelf Life Tables
 
+![Vacuum sealed food shelf life chart — USDA-based storage times for fridge and freezer](/images/blog/vacuum-sealed-shelf-life-chart-2026.png)
+
 ### Raw meat (fridge 34–38°F / 1–3°C, freezer 0°F / -18°C)
 
-| Meat | Raw, regular fridge | Raw, sealed fridge | Raw, sealed freezer |
+| Meat | Raw, regular fridge (USDA) | Raw, sealed fridge (USDA) | Raw, sealed freezer |
 |------|--------------------|--------------------|---------------------|
-| Ground meat (beef, pork, turkey) | 1–2 days | 5–7 days | 8–12 months |
-| Steaks / chops | 3–4 days | 7–10 days | 1–2 years |
-| Whole chicken / turkey | 1–2 days | 5–7 days | 1–2 years |
-| Chicken pieces | 1–2 days | 5–7 days | 9–12 months |
-| Bacon / cured meats | 1 week (opened) | 2–3 weeks | 2–3 months |
-| Hot dogs / deli meats (opened) | 3–5 days | 2–3 weeks | 1–2 months |
-| Fatty [fish](/blog/vacuum-sealer-for-fish-and-seafood-storage) (salmon, mackerel) | 1–2 days | 3–4 days | 6–9 months |
-| Lean fish (cod, halibut, tilapia) | 1–2 days | 3–5 days | 8–12 months |
-| Shrimp / scallops | 1–2 days | 3–5 days | 6–9 months |
+| Ground meat (beef, pork, turkey) | 1–2 days | 1–2 days | 8–12 months |
+| Steaks / chops | 3–5 days | 3–5 days | 1–2 years |
+| Whole chicken / turkey | 1–2 days | 1–2 days | 1–2 years |
+| Chicken pieces | 1–2 days | 1–2 days | 9–12 months |
+| Bacon / cured meats | 1 week (opened) | 1 week | 2–3 months |
+| Hot dogs / deli meats (opened) | 3–5 days | 3–5 days | 1–2 months |
+| Fatty [fish](/blog/vacuum-sealer-for-fish-and-seafood-storage) (salmon, mackerel) | 1–3 days | 1–3 days | 6–9 months |
+| Lean fish (cod, halibut, tilapia) | 1–3 days | 1–3 days | 8–12 months |
+| Shrimp / scallops | 1–2 days | 1–2 days | 6–9 months |
+
+**Important:** vacuum sealing does **not** extend the safe refrigerated time of raw meat, poultry, or seafood. USDA guidance is the same sealed or not, because *Listeria monocytogenes* and *Clostridium botulinum* — the dangerous ones — grow without oxygen and give no smell or visual warning. Vacuum sealing buys you **freezer quality time**, not fridge safety time. (Sources: [USDA FSIS](https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/steps-keep-food-safe), [FoodSafety.gov cold storage chart](https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts).)
+
+![The honest fridge rules — what vacuum sealing changes and what it never will](/images/blog/vacuum-sealed-fridge-rules-2026.png)
 
 ### Cooked meat and leftovers
 
@@ -134,7 +140,7 @@ Even properly sealed food does not hit these numbers if:
 
 ## A Realistic Expectation
 
-For most people, vacuum sealing extends fridge life by about 2–3× and freezer life by about 3–5×, depending on the food. It does not let you store food "forever," but it does dramatically cut food waste — which is the whole point.
+For most people, vacuum sealing extends freezer life by about 3–5×, keeps produce and opened dry goods noticeably longer in the fridge, and — as the table above shows — does not change USDA timelines for raw proteins. It does not let you store food "forever," but it does dramatically cut food waste — which is the whole point. It does not let you store food "forever," but it does dramatically cut food waste — which is the whole point.
 
 A quality handheld sealer like FreshLock (**-60 kPa suction**, USB-C rechargeable, **detachable transparent drip cup** to protect the pump from liquids, starts at **$29.90**) gives you the shelf life numbers above for a fraction of the price of a countertop machine.
 
