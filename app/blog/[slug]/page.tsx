@@ -77,6 +77,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       type: 'article',
       publishedTime: post.date,
       authors: [post.author],
+      images: post.image
+        ? [{ url: post.image, width: 1200, height: 630, alt: post.title }]
+        : [{ url: '/images/products/sealer-main.jpg', width: 1200, height: 630, alt: 'FreshLock Vacuum Sealer' }],
     },
   };
 }

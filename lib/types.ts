@@ -6,6 +6,7 @@ export interface Product {
   compareAtPrice?: number;
   discountBadge?: string;
   description: string;
+  image?: string;
   shortDescription: string;
   image: string;
   images: string[];
