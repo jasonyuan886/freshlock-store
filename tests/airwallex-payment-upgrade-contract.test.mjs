@@ -139,6 +139,17 @@ test('Both cancelled spellings are explicit pre-charge cancellations and require
 test('Only explicit declines enter retry UI; network and unknown errors remain unverified', () => {
   assert.equal(checkout.isExplicitPaymentFailure({ code: 'payment_method_declined' }), true);
   assert.equal(checkout.isExplicitPaymentFailure({ code: 'authentication_failed' }), true);
+  for (const code of [
+    'authentication_declined',
+    'authorization_failed',
+    'issuer_declined',
+    'risk_declined',
+    'no_3ds_liability_shift',
+    '3ds_not_supported',
+    'payment_failed',
+  ]) {
+    assert.equal(checkout.isExplicitPaymentFailure({ code }), true, `${code} must reach the explicit failure UI`);
+  }
   assert.equal(checkout.isExplicitPaymentFailure(new TypeError('fetch failed')), false);
   assert.equal(checkout.isExplicitPaymentFailure({ code: 'network_error' }), false);
 });
@@ -161,6 +172,9 @@ test('Card Element is mounted once per setup, cleaned up, and uses the explicit 
   const options = createCard[0].arguments[1];
   assert.ok(options && ts.isObjectLiteralExpression(options));
   assert.ok(options.properties.some(propertyNamed('authFormContainer')));
+  const autoCapture = options.properties.find(propertyNamed('autoCapture'));
+  assert.ok(autoCapture && ts.isPropertyAssignment(autoCapture), 'Card must explicitly set autoCapture');
+  assert.equal(autoCapture.initializer.kind, ts.SyntaxKind.TrueKeyword);
 
   const mounts = collect((node) => ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'mount');
   const destroys = collect((node) => ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'destroy');

@@ -193,6 +193,9 @@ export default function AirwallexPayment(props: Props) {
           // The container exists before setup runs. Airwallex renders any bank
           // 3DS challenge here; the SDK also handles device fingerprinting.
           authFormContainer: AUTH_FORM_CONTAINER_ID,
+          // Keep capture with this confirmed PaymentIntent; never create a
+          // second capture action after an embedded 3DS challenge completes.
+          autoCapture: true,
         });
         if (!card) throw new Error('Airwallex Card Element is unavailable');
         cardRef.current = card;
