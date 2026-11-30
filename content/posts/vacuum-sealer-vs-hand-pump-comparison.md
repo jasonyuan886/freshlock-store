@@ -113,3 +113,17 @@ FreshLock starts at **$29.90**, pulls **-60 kPa** suction, charges via USB-C, la
 > **Check out the FreshLock handheld vacuum sealer →**
 >
 > [Shop FreshLock Starter Kit](/products/freshlock-starter-kit)
+
+## FAQ
+
+**Is a hand pump good enough for vacuum sealing?**
+For occasional use and small bags, yes — a hand pump removes most air and clearly beats zip bags alone. For weekly meal prep, the consistency and speed of an electric handheld are worth it.
+
+**Does a hand pump remove as much air as an electric pump?**
+No. A hand pump typically reaches a partial vacuum and depends on your pace and seal technique. Electric pumps reach a deeper, more consistent vacuum and stop automatically at the right point.
+
+**Can hand pumps handle liquids?**
+Not safely. Any liquid drawn toward the valve can enter the mechanism. Electric pumps with a drip tray are the practical way to seal soups and marinades.
+
+**Which should a beginner buy first?**
+If you're unsure you'll use it, start with a cheap hand pump to learn the habit. If you already batch-cook weekly, go straight to an electric handheld — the upgrade cost is small compared to the time saved.

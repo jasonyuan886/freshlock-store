@@ -57,3 +57,20 @@ Before you order, answer four questions: What food will I pack? Which exact pack
 
 - FreshLock Pro product page and FAQ linked above; checked 2026-10-14. These are seller statements, not independent tests.
 - USDA FSIS, Leftovers and Food Safety (https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/leftovers-and-food-safety): packaging does not replace safe handling.
+
+## FAQ
+
+**Is a handheld vacuum sealer worth it?**
+If you seal portions, leftovers, produce, or liquids weekly, yes — a handheld pays for itself in reduced food waste within months. If you process bulk meat for a deep freezer a few times a year, a countertop edge sealer is the better primary tool.
+
+**What suction power should I look for?**
+Aim for at least -50 kPa for a tight seal on quart-size bags; -60 kPa handles fuller bags and denser foods. Suction matters, but liquid handling and bag compatibility matter just as much for day-to-day use.
+
+**Can I use any brand of valve bag with any handheld pump?**
+Physically, most embossed valve bags with a standard one-way valve fit most pumps. The practical catch is ecosystem lock-in: some brands design their app and workflow around proprietary refills. Check refill pricing before choosing the pump, not after. Our [bag compatibility guide](/blog/are-vacuum-sealer-bags-universal) has the full matrix.
+
+**Does vacuum sealing replace refrigeration?**
+No. Vacuum sealing extends freezer quality and fridge freshness for produce and cooked food, but USDA cold-storage timelines still apply to raw meat, poultry, and fish whether sealed or not. See our [storage-time chart](/blog/how-long-does-vacuum-sealed-food-last).
+
+**How do I seal liquids without ruining the pump?**
+Use a pump with a detachable drip tray, fill bags no more than two-thirds, and keep the valve end raised. If your pump has no drip protection, freeze liquids solid first.
