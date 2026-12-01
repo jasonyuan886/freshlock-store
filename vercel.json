@@ -1,4 +1,7 @@
 {
+  "crons": [
+    { "path": "/api/winback-cron", "schedule": "0 0 * * *" }
+  ],
   "headers": [
     {
       "source": "/(images|media|videos)/(.*)",
