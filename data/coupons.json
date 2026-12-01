@@ -61,7 +61,7 @@
     "minSubtotal": 99,
     "notBefore": "2026-12-2",
     "notAfter": "2027-1-2",
-    "active": true,
+    "active": false,
     "description": "新年优惠"
   }
 ]
