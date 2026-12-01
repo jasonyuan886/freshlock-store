@@ -54,5 +54,14 @@
     "active": true,
     "notAfter": "2026-12-01",
     "description": "Richard win-back: $6 off any order (covers shipping on bags)"
+  },
+  {
+    "code": "2027GOODDAY",
+    "amountOff": 10,
+    "minSubtotal": 99,
+    "notBefore": "2026-12-2",
+    "notAfter": "2027-1-2",
+    "active": true,
+    "description": "新年优惠"
   }
 ]
