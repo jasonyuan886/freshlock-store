@@ -464,6 +464,14 @@ async function capturePayPalOrder(request: NextRequest, reqBody: any) {
             quantity: parseInt(item.quantity || '1', 10),
           }));
         }
+        else if (items && Array.isArray(items)) {
+          orderItems = items.map((item: any) => ({
+            name: item.name,
+            slug: item.slug || undefined,
+            price: Number(item.price) || 0,
+            quantity: Number(item.quantity) || 1,
+          }));
+        }
         // Payer info
         if (captureData.payer) {
           payerEmail = captureData.payer.email_address || contact.email || '';
