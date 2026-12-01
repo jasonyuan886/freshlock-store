@@ -78,6 +78,11 @@ export async function POST(request: Request) {
     const fromHeader = `${FROM_EMAIL_NAME} <${FROM_EMAIL_ADDRESS}>`;
 
     if (action === 'recovery') {
+      const bfEnd = new Date('2026-12-01T23:59:59-08:00').getTime();
+      const promoBlock = Date.now() < bfEnd
+        ? `<p style="margin:0 0 6px; font-size:14px;">🎁 <strong>Code BLACKFRIDAY10</strong> takes <strong>$10 off orders of $39+</strong>. (Ends Dec 1.)</p>
+              <p style="margin:0; font-size:13px; color:#666;">Ordering $129+? Use <strong>BLACKFRIDAY25</strong> for $25 off — same Dec 1 deadline.</p>`
+        : '';
       // Send recovery email to customer
       const cartItems = (body.cartItems || []).slice(0, 20);
       const cartTotal = body.cartTotal || 0;
@@ -96,9 +101,8 @@ export async function POST(request: Request) {
             <p>We noticed you left some items in your cart. Don't worry — they're still there, ready for you!</p>
             <div style="background:#fff3cd; border:1px solid #ffe08a; border-radius:8px; padding:16px; margin:20px 0;">
               <p style="margin:0 0 8px; font-size:15px;"><strong>Two things you probably missed:</strong></p>
-              <p style="margin:0 0 6px; font-size:14px;">🎁 <strong>Code BLACKFRIDAY10</strong> takes <strong>$10 off orders of $39+</strong>. (Ends Dec 1.)</p>
+                            ${promoBlock}
               <p style="margin:0 0 6px; font-size:14px;">💵 The price you see is the price you pay at checkout — <strong>no surprise fees from us</strong>. (International customers: any customs duties or import taxes are charged by your country's customs, not by us.)</p>
-              <p style="margin:0; font-size:13px; color:#666;">Ordering $129+? Use <strong>BLACKFRIDAY25</strong> for $25 off — same Dec 1 deadline.</p>
             </div>
             <div style="background:#f0f7f4; border-radius:8px; padding:16px; margin:20px 0;">
               <table style="width:100%; border-collapse:collapse;">
