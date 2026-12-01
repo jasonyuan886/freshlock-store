@@ -501,7 +501,7 @@ export const faqs = [
   {
     question: 'What is your shipping policy?',
     answer:
-      'Free standard shipping worldwide on orders over $89; under $89, a flat $5.99. Express air is a flat $10 (3–7 business days) versus 7–15 days standard. Every order is processed within 1–2 business days and ships with full tracking.',
+      'Free standard shipping worldwide on orders over $89; under $89, a flat $5.99. Express air is a flat $10 (7–10 business days) versus 7–15 days standard. Every order is processed within 1–2 business days and ships with full tracking.',
   },
   {
     question: 'What is your return policy?',

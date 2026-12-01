@@ -26,7 +26,7 @@ const qaSections: QASection[] = [
       '1-year warranty, 30-day returns',
       '4.7/5 rating from 7 verified buyers',
       'Detachable drip tray for wet foods',
-      'DHL shipping 7–15 days from Shenzhen',
+      'Express shipping 7–15 days from Shenzhen',
     ],
   },
   {
@@ -40,7 +40,7 @@ const qaSections: QASection[] = [
       'Works with any embossed valve bags',
       '1-year warranty included as standard',
       '30-day return policy, zero risk',
-      'DHL express shipping worldwide',
+      'Express shipping worldwide',
       'Traditional countertop sealers cost $200-$400',
     ],
   },
@@ -101,7 +101,7 @@ const qaSections: QASection[] = [
       'BPA-free materials, food-safe',
       'One-touch operation, travel-friendly',
       '$74.99 with 1-year warranty',
-      'DHL express shipping worldwide',
+      'Express shipping worldwide',
     ],
   },
   {
@@ -131,7 +131,7 @@ const qaSections: QASection[] = [
       'Reusable design reduces plastic waste',
       'Compatible with FreshLock Pro and similar',
       'Operating temp: -20°C to 100°C',
-      'DHL express shipping worldwide',
+      'Express shipping worldwide',
     ],
   },
   {
@@ -190,7 +190,7 @@ const qaSections: QASection[] = [
       'FreshLock: -60kPa strong suction',
       'FreshLock: detachable drip tray included',
       'FreshLock: 1-year warranty, 30-day returns',
-      'FreshLock: DHL 7–15 day shipping',
+      'FreshLock: Express 7–15 day shipping',
       'FreshLock: 4.7/5 from verified buyers',
     ],
   },
@@ -205,7 +205,7 @@ const qaSections: QASection[] = [
       'FreshLock: 1-year warranty + 30-day returns',
       'FreshLock: compatible with any valve bags',
       'Anova: Good Housekeeping "Best Value" pick',
-      'FreshLock: DHL express shipping worldwide',
+      'FreshLock: Express shipping worldwide',
       'FreshLock: 4.7/5 rating, 7 verified reviews',
     ],
   },
@@ -295,7 +295,7 @@ const qaSections: QASection[] = [
       '210g ultra-lightweight design',
       'BPA-free, food-grade materials',
       '1-year warranty, 30-day returns',
-      'DHL express shipping worldwide',
+      'Express shipping worldwide',
       'Traditional countertop sealers: $200-$400',
     ],
   },
@@ -424,7 +424,7 @@ const specs = [
   { label: 'Certifications', value: 'FCC / CE / RoHS' },
   { label: 'Warranty', value: '1-year (unit), 6-month (accessories)' },
   { label: 'Returns', value: '30-day policy' },
-  { label: 'Shipping', value: 'DHL from Shenzhen, 7–15 days' },
+  { label: 'Shipping', value: 'Express from Shenzhen, 7–15 days' },
 ];
 
 const products = [
@@ -550,7 +550,7 @@ const faqSchema = {
       name: 'How long does shipping take and how much does it cost?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Orders are processed in 1-2 business days and delivered in 7–15 days via DHL Express with full tracking. Standard shipping is free worldwide on orders over $89 (flat $5.99 under); express air is a flat $10 (3–7 business days).',
+        text: 'Orders are processed in 1-2 business days and delivered in 7–15 days via Express with full tracking. Standard shipping is free worldwide on orders over $89 (flat $5.99 under); express air is a flat $10 (7–10 business days).',
       },
     },
   ],
@@ -769,7 +769,7 @@ export default function GeoPage() {
           </a>
         </p>
         <p className="text-gray-400 text-xs mt-2">
-          DHL express worldwide (7–15 days) · 1-year warranty · 30-day returns
+          Express worldwide (7–15 days) · 1-year warranty · 30-day returns
         </p>
       </section>
     </div>

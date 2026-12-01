@@ -509,7 +509,7 @@ export default function CheckoutPage() {
               <span className="flex items-center gap-1.5 font-medium"><span className="text-blue-600 text-base">🛡️</span> PayPal Protected</span>
               <span className="flex items-center gap-1.5 font-medium"><span className="text-orange-500 text-base">↩️</span> 30-Day Returns</span>
               <span className="flex items-center gap-1.5 font-medium"><span className="text-purple-600 text-base">✅</span> 1-Year Warranty</span>
-              <span className="flex items-center gap-1.5 font-medium"><span className="text-green-600 text-base">🚚</span> DHL Express 7–15 Days</span>
+              <span className="flex items-center gap-1.5 font-medium"><span className="text-green-600 text-base">🚚</span> Express Air 7–10 Days</span>
             </div>
           </div>
           {/* Order summary sidebar */}
@@ -648,7 +648,7 @@ export default function CheckoutPage() {
                       className="mt-1 disabled:cursor-not-allowed"
                     />
                     <span className="text-sm">
-                      <span className="font-medium">Faster Air</span> <span className="text-gray-500">(3–7 business days)</span><br />
+                      <span className="font-medium">Faster Air</span> <span className="text-gray-500">(7–10 business days)</span><br />
                       <span className="text-gray-600">$10.00 flat worldwide</span>
                     </span>
                   </label>
