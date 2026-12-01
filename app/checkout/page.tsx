@@ -43,6 +43,11 @@ export default function CheckoutPage() {
   const paymentChannelLocked = airwallexLocked || paypalLocked;
   const signatureControlsLocked = paymentChannelLocked;
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (!error) return;
+    const el = document.getElementById('checkout-error-near-pay');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [error]);
   const [airwallexFieldError, setAirwallexFieldError] = useState<{ field: CheckoutField; message: string } | null>(null);
   const [airwallexNotice, setAirwallexNotice] = useState('');
   const handleAirwallexValidationError = useCallback((validation: { field: CheckoutField; message: string } | null) => {
@@ -755,6 +760,12 @@ export default function CheckoutPage() {
                 </div>
               )}
 
+              {error && (
+                <div id="checkout-error-near-pay" className="mt-6 rounded-lg border-2 border-red-200 bg-red-50 p-4 text-red-800" role="alert">
+                  <p className="font-semibold">Payment not sent — please check the message above and try again.</p>
+                  <p className="mt-1 text-sm">{error}</p>
+                </div>
+              )}
               {paymentMethod === 'paypal' && (
                 <div className="mt-6">
                   <PayPalButtons
