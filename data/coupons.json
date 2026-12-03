@@ -70,7 +70,7 @@
     "minSubtotal": 99,
     "notBefore": "2026-12-2",
     "notAfter": "2027-1-2",
-    "active": true,
+    "active": false,
     "description": "DECEMBER DEALS ARE ON — $10 OFF ORDERS OF $99+ · CODE: DEC10SAVE"
   }
 ]
