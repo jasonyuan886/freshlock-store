@@ -1,20 +1,18 @@
-// 2026-11-06 22:42 Kimi: 袁总定稿——直接通知黑五开始（不多余的话）+ 保留倒计时（数到 12-01 结束）
-// + 一键复制券码按钮（22:35 修复：链接吞复制的问题）。两阶段逻辑已删（活动已开，无「开始」态）。
+// 2026-12-04: Replace the expired Black Friday promotion with the latest coupon banner.
+// Keep the existing top-bar layout, countdown, and one-click copy behavior unchanged.
 'use client';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-const DEAL_END = new Date('2026-12-01T23:59:59-08:00').getTime();
+const DEAL_END = new Date('2027-01-02T23:59:59-08:00').getTime();
 const pad = (n: number) => (n < 10 ? '0' + n : '' + n);
 
 export default function BlackFridayBanner() {
   const [now, setNow] = useState(0);
-  // 高潮档：11-24~11-28（太平洋时区）切 $15 码，其余时段 $10（Kimi 2026-11-20，袁总批准 BLACKFRIDAY15）
-  const inPeak = Date.now() >= new Date('2026-11-24T00:00:00-08:00').getTime() && Date.now() < new Date('2026-11-29T00:00:00-08:00').getTime();
-  const CODE = inPeak ? 'BLACKFRIDAY15' : 'BLACKFRIDAY10';
-  const OFF = inPeak ? '$15' : '$10';
-  const MIN = inPeak ? '' : ' $39+';
+  const CODE = '2027GOODDAY';
+  const OFF = '$10';
+  const MIN = ' $99+';
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -49,7 +47,7 @@ export default function BlackFridayBanner() {
     <div id="bf-banner" className="w-full bg-black py-2.5 px-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
       <Link href="/checkout" className="no-underline inline-flex flex-wrap items-center justify-center gap-x-1.5">
         <span className="text-yellow-400 font-bold text-sm sm:text-base tracking-wide">
-          ⚡ BLACK FRIDAY IS ON — {OFF} OFF{MIN}
+          ⚡ Dec 2–Jan 2: {OFF} OFF{MIN} · Code {CODE}
         </span>
         {now > 0 && (
           <span className="text-yellow-300 font-bold text-sm sm:text-base">
