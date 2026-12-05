@@ -23,9 +23,11 @@ export function lookupCoupon(rawCode: string | undefined | null): Coupon | null 
   if (!code) return null;
   const found = COUPONS.find((c) => c.code === code && c.active);
   if (found) {
-    const today = new Date().toISOString().slice(0, 10);
-    if (found.notBefore && today < found.notBefore) return null;
-    if (found.notAfter && today >= found.notAfter) return null;
+    // 2026-12-06 fix: string compare broke on non-padded dates (e.g. 2026-12-2); parse as dates, any YYYY-M-D ok
+    const parseDay = (s: string) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+    const today = parseDay(new Date().toISOString().slice(0, 10));
+    if (found.notBefore && today < parseDay(found.notBefore)) return null;
+    if (found.notAfter && today >= parseDay(found.notAfter)) return null;
     return found;
   }
   // Affiliate channel codes: any FL-{PARTNER}10 pattern gets 10% off.
