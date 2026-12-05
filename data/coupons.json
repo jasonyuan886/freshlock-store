@@ -59,8 +59,8 @@
     "code": "2027GOODDAY",
     "amountOff": 10,
     "minSubtotal": 99,
-    "notBefore": "2026-12-2",
-    "notAfter": "2027-1-2",
+    "notBefore": "2026-12-02",
+    "notAfter": "2027-01-03",
     "active": false,
     "description": "新年优惠"
   },
@@ -68,8 +68,8 @@
     "code": "DEC10SAVE",
     "amountOff": 10,
     "minSubtotal": 99,
-    "notBefore": "2026-12-2",
-    "notAfter": "2027-1-2",
+    "notBefore": "2026-12-02",
+    "notAfter": "2027-01-03",
     "active": true,
     "description": "DECEMBER DEALS ARE ON — $10 OFF ORDERS OF $99+ · CODE: DEC10SAVE"
   }
